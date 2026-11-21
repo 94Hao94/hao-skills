@@ -1,5 +1,6 @@
 {
   "schema": "git-policy/v1",
+  "workflow": "version-branch",
   "scopes": ["dev-spec", "git-policy", "bootstrap", "memory", "codegraph", "hooks", "deps", "ci", "docs", "tests"],
   "fixed_branches": ["main", "master", "develop"],
   "protected_branches": ["main", "master"],

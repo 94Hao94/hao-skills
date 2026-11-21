@@ -20,8 +20,27 @@ commits describe the actual change. Real Git merge commits can retain their
 generated subjects; this is not a general free-form commit exception.
 
 Keep existing main/master/develop names and actual project integration routes.
-Release preparation branches are `release/X.Y.Z`; release tags are `vX.Y.Z`.
+Release integration branches are `release/X.Y.Z`; release tags are `vX.Y.Z`.
 Publishing a syntactically valid tag does not authorize a production release.
+
+When `.git-policy.json` sets `"workflow": "version-branch"`:
+- `main`/`master` represents released stable state only; cut at most one active
+  `release/X.Y.Z` branch from `main` for the current iteration (ask the user if
+  multiple active release branches exist).
+- While an active `release/X.Y.Z` branch exists, all routine task branches
+  (`feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `chore`, `spike`) branch
+  from that `release/X.Y.Z` and merge back into it as soon as each task passes
+  verification (do not batch all merges at the end), then delete the task branch.
+- During an idle window (no active `release/X.Y.Z` exists), only `docs/*` and
+  `chore/*` maintenance branches may target `main` via PR; feature/fix work
+  opens a new `release/X.Y.Z` branch first.
+- Production emergencies use `hotfix/<scope>-<task>` branched from `main`,
+  merged back to `main` via PR, tagged `vX.Y.(Z+1)`, and synced back into any
+  active `release/X.Y.Z`.
+- When `release/X.Y.Z` finishes acceptance and CHANGELOG updates, merge it into
+  `main` via PR, tag `vX.Y.Z` on `main` (and publish a GitHub Release when
+  needed), then delete `release/X.Y.Z`. Do not maintain a duplicate `releases`
+  branch.
 
 ## Agent execution rules
 
@@ -69,7 +88,8 @@ they do not authorize creating new Agent-prefixed branches. Remove exceptions
 after the corresponding tasks complete. Do not bulk rename branches or rewrite
 history. `--grandfather-current` records only the current preexisting branch.
 
-The GitHub workflow checks the PR head ref and title, using environment
+The GitHub workflow checks the PR head ref, base ref routing (when
+`"workflow": "version-branch"` is enabled), and title, using environment
 variables instead of interpolating untrusted text into shell code. Local hooks
 are bypassable. Remote enforcement exists only after the workflow is merged and
 the `Git policy` check is required by a branch rule/ruleset. Preserve existing

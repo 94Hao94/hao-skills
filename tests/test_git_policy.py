@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.git_policy import branch_error, load_policy, push_errors, subject_error
+from scripts.git_policy import active_release_branches, branch_error, load_policy, pr_route_error, push_errors, subject_error
 from scripts.install_git_policy import install
 
 CHECKER = Path(__file__).resolve().parents[1] / "scripts/git_policy.py"
@@ -158,6 +158,51 @@ class GitPolicyTests(unittest.TestCase):
         self.assertTrue(install(self.repo, CHECKER, False, grandfather=True))
         self.assertEqual((self.repo / ".git-policy.json").read_bytes(), before)
         self.assertFalse((self.repo / ".git/hooks/pre-commit").exists())
+
+    def test_version_branch_workflow_routing_and_idle_window(self):
+        vb_policy = dict(self.policy, workflow="version-branch")
+        # Targeting main: release/* and hotfix/* always allowed; feat/fix rejected.
+        self.assertIsNone(pr_route_error("release/0.1.0", "main", vb_policy, ["release/0.1.0"]))
+        self.assertIsNone(pr_route_error("hotfix/auth-crash", "main", vb_policy, ["release/0.1.0"]))
+        self.assertIsNotNone(pr_route_error("feat/auth-login", "main", vb_policy, ["release/0.1.0"]))
+        self.assertIsNotNone(pr_route_error("feat/auth-login", "main", vb_policy, []))
+        self.assertIsNotNone(pr_route_error("fix/auth-login", "main", vb_policy, []))
+        # Idle-window exception: docs/* and chore/* allowed into main only when no active release branch exists.
+        self.assertIsNone(pr_route_error("docs/git-policy-guide", "main", vb_policy, []))
+        self.assertIsNone(pr_route_error("chore/git-policy-ci", "main", vb_policy, []))
+        self.assertIsNotNone(pr_route_error("docs/git-policy-guide", "main", vb_policy, ["release/0.1.0"]))
+        self.assertIsNotNone(pr_route_error("chore/git-policy-ci", "main", vb_policy, ["release/0.1.0"]))
+        # Targeting release/X.Y.Z: routine task branches allowed; hotfix/* and release/* rejected.
+        self.assertIsNone(pr_route_error("feat/auth-login", "release/0.1.0", vb_policy, ["release/0.1.0"]))
+        self.assertIsNone(pr_route_error("docs/git-policy-guide", "release/0.1.0", vb_policy, ["release/0.1.0"]))
+        self.assertIsNotNone(pr_route_error("hotfix/auth-crash", "release/0.1.0", vb_policy, ["release/0.1.0"]))
+        self.assertIsNotNone(pr_route_error("release/0.2.0", "release/0.1.0", vb_policy, ["release/0.1.0"]))
+        # Exact legacy branch remains exempt.
+        self.assertIsNone(pr_route_error("codex/old-task", "main", vb_policy, ["release/0.1.0"]))
+
+    def test_pr_cli_enforces_version_branch_and_detects_active_release(self):
+        vb_policy = dict(self.policy, workflow="version-branch")
+        (self.repo / ".git-policy.json").write_text(json.dumps(vb_policy))
+        cmd = ["python3", str(CHECKER), "pr"]
+        # Idle window: docs/* -> main passes, feat/* -> main fails.
+        env_docs_main = dict(os.environ, PR_HEAD_REF="docs/git-policy-readme", PR_BASE_REF="main", PR_TITLE="docs(git-policy): 补充说明")
+        self.assertEqual(subprocess.run(cmd, cwd=self.repo, env=env_docs_main, capture_output=True).returncode, 0)
+        env_feat_main = dict(os.environ, PR_HEAD_REF="feat/auth-login", PR_BASE_REF="main", PR_TITLE="feat(auth): 增加登录")
+        self.assertNotEqual(subprocess.run(cmd, cwd=self.repo, env=env_feat_main, capture_output=True).returncode, 0)
+        # Create an active release/0.1.0 branch: docs/* -> main now fails, feat/* -> release/0.1.0 passes, release/0.1.0 -> main passes.
+        self.run_git("branch", "release/0.1.0")
+        self.assertEqual(active_release_branches(self.repo), ["release/0.1.0"])
+        self.assertNotEqual(subprocess.run(cmd, cwd=self.repo, env=env_docs_main, capture_output=True).returncode, 0)
+        env_feat_rel = dict(os.environ, PR_HEAD_REF="feat/auth-login", PR_BASE_REF="release/0.1.0", PR_TITLE="feat(auth): 增加登录")
+        self.assertEqual(subprocess.run(cmd, cwd=self.repo, env=env_feat_rel, capture_output=True).returncode, 0)
+        env_rel_main = dict(os.environ, PR_HEAD_REF="release/0.1.0", PR_BASE_REF="main", PR_TITLE="chore(git-policy): 发布 0.1.0")
+        self.assertEqual(subprocess.run(cmd, cwd=self.repo, env=env_rel_main, capture_output=True).returncode, 0)
+
+    def test_invalid_workflow_mode_is_rejected(self):
+        bad_policy = dict(self.policy, workflow="unknown-mode")
+        (self.repo / ".git-policy.json").write_text(json.dumps(bad_policy))
+        with self.assertRaisesRegex(ValueError, "invalid Git policy workflow"):
+            load_policy(self.repo)
 
 
 if __name__ == "__main__":

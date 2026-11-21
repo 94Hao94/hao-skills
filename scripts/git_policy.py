@@ -14,6 +14,8 @@ from typing import Any, Dict, List, Optional, Sequence
 
 BRANCH_TYPES = ("feat", "fix", "hotfix", "refactor", "perf", "docs", "test", "chore", "spike")
 COMMIT_TYPES = ("feat", "fix", "refactor", "perf", "docs", "test", "chore", "style")
+WORKFLOW_MODES = ("standard", "version-branch")
+IDLE_MAIN_TYPES = ("docs", "chore")
 WORD = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*\Z")
 TASK = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
@@ -34,6 +36,10 @@ def load_policy(repo: Path) -> Dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if not isinstance(data, dict) or data.get("schema", "git-policy/v1") != "git-policy/v1":
         raise ValueError("invalid Git policy schema")
+    workflow = data.get("workflow", "standard")
+    if not isinstance(workflow, str) or workflow not in WORKFLOW_MODES:
+        raise ValueError("invalid Git policy workflow")
+    data["workflow"] = workflow
     for key in ("scopes", "legacy_branches", "protected_branches", "fixed_branches"):
         values = data.get(key, [])
         if not isinstance(values, list) or any(not isinstance(item, str) or not item for item in values):
@@ -122,6 +128,52 @@ def push_errors(lines: str, policy: Dict[str, Any]) -> List[str]:
     return errors
 
 
+def active_release_branches(repo: Path) -> List[str]:
+    """List local and origin release/X.Y.Z branches in normalized release/X.Y.Z form."""
+    raw = git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/release", "refs/remotes/origin/release")
+    found = set()
+    for line in raw.splitlines():
+        name = line.strip()
+        if name.startswith("origin/"):
+            name = name[7:]
+        if name.startswith("release/") and VERSION.fullmatch(name[8:]):
+            found.add(name)
+    return sorted(found)
+
+
+def pr_route_error(
+    head: str,
+    base: str,
+    policy: Dict[str, Any],
+    active_releases: Sequence[str] = (),
+) -> Optional[str]:
+    """Validate PR head/base routing when workflow=version-branch is enabled."""
+    if policy.get("workflow") != "version-branch" or not base:
+        return None
+    if head in policy.get("legacy_branches", []):
+        return None
+    protected = set(["main", "master"] + policy.get("protected_branches", []))
+    if base in protected:
+        if head.startswith("release/") and VERSION.fullmatch(head[8:]):
+            return None
+        kind = head.split("/", 1)[0] if "/" in head else ""
+        if kind == "hotfix":
+            return None
+        if kind in IDLE_MAIN_TYPES:
+            if not active_releases:
+                return None
+            return "active release branch exists; target the active release/X.Y.Z branch instead of " + base
+        return "only release/X.Y.Z, hotfix/*, or idle-window docs/* and chore/* may target " + base
+    if base.startswith("release/"):
+        if not VERSION.fullmatch(base[8:]):
+            return "release base branch must be release/X.Y.Z"
+        if head.startswith("release/"):
+            return "release branches must target a protected branch, not another release branch"
+        if head.startswith("hotfix/"):
+            return "hotfix branches must target a protected branch, then sync back to release/X.Y.Z"
+    return None
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Dispatch read-only validation; exit 1 on violations and 2 on execution failures."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -161,9 +213,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         elif args.command == "pre-push":
             errors = push_errors(args.file.read_text(encoding="utf-8"), policy)
         else:
-            head, title = os.environ.get("PR_HEAD_REF", ""), os.environ.get("PR_TITLE", "")
+            head = os.environ.get("PR_HEAD_REF", "")
+            base = os.environ.get("PR_BASE_REF", "")
+            title = os.environ.get("PR_TITLE", "")
+            if "PR_ACTIVE_RELEASES" in os.environ:
+                releases = [item.strip() for item in os.environ["PR_ACTIVE_RELEASES"].split(",") if item.strip()]
+            else:
+                releases = active_release_branches(root)
             legacy_title = policy.get("legacy_pr_titles", {}).get(head)
             errors = [branch_error(head, policy, allow_fixed=False),
+                      pr_route_error(head, base, policy, releases),
                       None if legacy_title and title == legacy_title else subject_error(title, policy)]
         errors = [error for error in errors if error]
         for error in errors:
