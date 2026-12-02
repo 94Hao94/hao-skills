@@ -85,4 +85,5 @@ description: Hao 的正式文档交付流程。用于需要对内归档或对外
 
 使用中出现新的交付习惯、检查项或用户明确纠偏时：
 1. 先记入宿主记忆（Claude 用 `agentmemory`，Codex 用 `EP`）。
-2. 将可跨项目复用的规则整理成 skill 修改草案，经用户明确同意后更新本 skill 并同步回 `hao-skills` 仓库。
+2. 将可跨项目复用的规则（限 `SKILL.md` 与 `references/*.md`）用 `scripts/skill_evolution.py stage` 暂存为候选，并在 `aitodo` 的 `hao-skills` 项目记一条 `needs_me`。
+3. 经用户明确批准后运行 `publish --approval` 立即生效到安装包（保留回滚快照），再用 `backport` 开分支回写 PR 到 `hao-skills`，合并后以 `check-sync` 核对一致。

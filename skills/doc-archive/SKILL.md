@@ -48,4 +48,5 @@ description: Hao 的飞书文档归档规范。把定稿文档（Word、PPT、PD
 
 使用中遇到新的飞书 CLI 限制、导入映射差异或归档步骤调整时：
 1. 先将踩坑记录到当前宿主记忆（Claude 用 `agentmemory`，Codex 用 `EP`）。
-2. 将可复用的归档规则整理为文档修订提案，经用户批准后更新本 skill 并同步回 `hao-skills` 仓库（脚本变更走开发 PR 流程）。
+2. 将可复用的归档规则（限 `SKILL.md` 与 `references/*.md`）用 `scripts/skill_evolution.py stage` 暂存为候选，并在 `aitodo` 的 `hao-skills` 项目记一条 `needs_me`。
+3. 经用户明确批准后运行 `publish --approval` 立即生效到安装包（保留回滚快照），再用 `backport` 开分支回写 PR 到 `hao-skills`，合并后以 `check-sync` 核对一致（`scripts/` 变更仍走开发 PR 流程）。
