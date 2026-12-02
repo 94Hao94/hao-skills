@@ -73,11 +73,23 @@ class InstallerTests(unittest.TestCase):
 
     def test_package_skills_get_their_own_host_links(self):
         apply_install_plan(self.plan(), "fixed")
+        expected_names = sorted(
+            p.name
+            for p in (self.root / "skills").iterdir()
+            if p.is_dir() and (p / "SKILL.md").is_file()
+        )
+        self.assertEqual(
+            expected_names,
+            ["doc-archive", "doc-delivery", "doc-format", "hao"],
+        )
         for host in (".codex", ".claude"):
-            link = self.home / host / "skills/hao"
-            self.assertTrue(link.is_symlink())
-            self.assertEqual(link.resolve(), (self.root / "skills/hao").resolve())
-            self.assertTrue((link / "SKILL.md").is_file())
+            for name in expected_names:
+                link = self.home / host / "skills" / name
+                self.assertTrue(link.is_symlink(), f"missing symlink for {host}/{name}")
+                self.assertEqual(
+                    link.resolve(), (self.root / "skills" / name).resolve()
+                )
+                self.assertTrue((link / "SKILL.md").is_file())
 
     def test_codex_only_leaves_claude_byte_identical(self):
         before = (self.home / ".claude/settings.json").read_bytes()
@@ -96,8 +108,13 @@ class InstallerTests(unittest.TestCase):
             / ".local/state/personal-dev-skill/install-backups/fixed/.claude/setup-dev-spec-memory"
         )
         self.assertEqual((backup / "SKILL.md").read_text(), "old skill")
+        sub_skills = {
+            p.name
+            for p in (self.root / "skills").iterdir()
+            if p.is_dir() and (p / "SKILL.md").is_file()
+        }
         self.assertEqual(
-            [p.name for p in old.parent.iterdir() if p.name != "hao"],
+            [p.name for p in old.parent.iterdir() if p.name not in sub_skills],
             ["setup-dev-spec-memory"],
         )
 

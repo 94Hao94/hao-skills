@@ -1,7 +1,7 @@
 {
   "schema": "git-policy/v1",
   "workflow": "version-branch",
-  "scopes": ["dev-spec", "git-policy", "bootstrap", "memory", "codegraph", "hooks", "deps", "ci", "docs", "tests"],
+  "scopes": ["dev-spec", "git-policy", "bootstrap", "memory", "codegraph", "hooks", "deps", "ci", "doc-skills", "docs", "tests"],
   "fixed_branches": ["main", "master", "develop"],
   "protected_branches": ["main", "master"],
   "legacy_branches": ["codex/codegraph-agentmemory-integration", "feat/project-param-and-docs-habit"],

@@ -19,11 +19,13 @@ description: Hao 的个人主 skill 与索引。当任务类型不明确、有�
 | 任务类型 | 使用的 skill | 状态 |
 |---|---|---|
 | 开发:读写代码、评审、测试、构建、部署、Git、环境与排错 | `setup-dev-spec-memory` | 已确认 |
-| PPT / 演示文稿 | 候选:`ppt-master`、`anthropic-skills:pptx`、`lecture`(讲稿加制作说明) | 待确认 |
-| Word / 文档写作 | 候选:`docs`、`anthropic-skills:docx` | 待确认 |
+| 正式文档交付(需求确认书、方案报价、功能清单、合同附件、验收单等) | `doc-delivery`(串接 `doc-format`、`doc-archive`、`aitodo`) | 已确认 |
+| Word / 文档格式与自检 | `doc-format`;生成器候选 `python-docx` 脚本、`anthropic-skills:docx` | 已确认 |
+| 文档归档到飞书知识库(Word/PPT/PDF) | `doc-archive`(配合 `lark-wiki`/`lark-drive`/`lark-doc`) | 已确认 |
+| PPT / 演示文稿 | 候选:`ppt-master`、`anthropic-skills:pptx`、`lecture`;归档用 `doc-archive`,版式规范待素材补入 `doc-format` | 待确认 |
 
 ## 维护
 
 - 路由表引用的 skill 名称以仓库 `skills-lock.json` 和系统已安装列表为准;发现名称失效或改名时,报告给用户,不自行改表。
-- 领域规范(如 PPT、Word)等有真实任务和用户偏好素材时再新增为平级 skill,并在本表登记。
+- 领域规范有真实任务和用户偏好素材时再新增为平级 skill(如已建 `doc-format`/`doc-archive`/`doc-delivery`),并在本表登记。
 - 本 skill 保持精简,路由表不超过约 2 KB;细节放到领域 skill 的 `references/`。
