@@ -2,11 +2,14 @@ import json
 import multiprocessing
 from pathlib import Path
 import queue
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
+from scripts import git_policy
 from scripts import skill_evolution as evolution
 
 
@@ -378,6 +381,379 @@ class EvolutionTests(unittest.TestCase):
             evolution.EvolutionError, "fixed automatic evolution boundary"
         ):
             evolution.publish(self.root, candidate["id"])
+
+
+class DocSkillEvolutionTests(unittest.TestCase):
+    REAL_POLICY_PATH = Path(__file__).resolve().parents[1] / ".git-policy.json"
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.parent = Path(self.temporary.name).resolve()
+        self.root = self.parent / "skill"
+        (self.root / "references").mkdir(parents=True)
+        (self.root / "scripts").mkdir()
+        (self.root / "skills/hao").mkdir(parents=True)
+        (self.root / "skills/doc-format/references").mkdir(parents=True)
+        (self.root / "skills/doc-format/scripts").mkdir(parents=True)
+        (self.root / "SKILL.md").write_text("# Dev skill\n", encoding="utf-8")
+        (self.root / "references/development-spec.md").write_text(BASE, encoding="utf-8")
+        (self.root / "skills/hao/SKILL.md").write_text("# hao router\n", encoding="utf-8")
+        (self.root / "skills/doc-format/SKILL.md").write_text(
+            "# doc-format\n", encoding="utf-8"
+        )
+        (self.root / "skills/doc-format/references/docx.md").write_text(
+            "# docx\nRule A\n", encoding="utf-8"
+        )
+        (self.root / "skills/doc-format/scripts/audit_docx.py").write_text(
+            "print('audit')\n", encoding="utf-8"
+        )
+        shutil.copy2(self.REAL_POLICY_PATH, self.root / ".git-policy.json")
+        self.base = evolution.initialize_manifest(self.root)
+
+    def _proposal(self, edits=None, task="doc-task-1", focus="docx table border rule"):
+        return {
+            "task_id": task,
+            "focus": focus,
+            "reason": "user corrected table border guidance",
+            "scope": "doc-format",
+            "source_locators": ["chat:user-msg-1"],
+            "kind": "user_correction",
+            "edits": edits
+            or {
+                "skills/doc-format/references/docx.md": "# docx\nRule A\nRule B\n"
+            },
+        }
+
+    def _approval(self, candidate, **overrides):
+        payload = {
+            "source_locator": "user:approved-doc-skill-change",
+            "authorized_scope": "only doc-format docx border rule",
+            "base_sha256": candidate["base_sha256"],
+            "candidate_sha256": candidate["candidate_sha256"],
+            "changed_paths": list(candidate["changed_paths"]),
+        }
+        payload.update(overrides)
+        return payload
+
+    def _make_git_repo(self) -> Path:
+        repo = self.parent / "repo"
+        repo.mkdir()
+        for rel in self.base["files"]:
+            dest = repo / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(self.root / rel, dest)
+        shutil.copy2(self.REAL_POLICY_PATH, repo / ".git-policy.json")
+        for cmd in (
+            ["git", "-C", str(repo), "init", "-b", "release/0.1.0"],
+            ["git", "-C", str(repo), "config", "user.name", "Test User"],
+            ["git", "-C", str(repo), "config", "user.email", "test@example.com"],
+            ["git", "-C", str(repo), "add", "."],
+            ["git", "-C", str(repo), "commit", "-m", "chore: seed repo"],
+        ):
+            subprocess.run(cmd, check=True, capture_output=True)
+        return repo
+
+    def test_doc_skill_user_approval_stage_validate_publish_and_rollback_without_policy(
+        self,
+    ):
+        self.assertFalse((self.root / evolution.STATE / "policy.json").exists())
+        candidate = evolution.stage(self.root, self._proposal())
+        self.assertEqual(candidate["evolution_mode"], "user_approval")
+
+        approval = self._approval(candidate)
+        validation = evolution.validate(self.root, candidate["id"], approval)
+        self.assertEqual(validation["mode"], "user_approval")
+        self.assertTrue(validation["accepted"])
+
+        manifest = evolution.publish(self.root, candidate["id"], approval)
+        self.assertEqual(manifest["version"], 2)
+        self.assertEqual(manifest["evolution_mode"], "user_approval")
+        self.assertEqual(
+            manifest["approval_source_locator"], "user:approved-doc-skill-change"
+        )
+        self.assertIn(
+            "Rule B",
+            (self.root / "skills/doc-format/references/docx.md").read_text(
+                encoding="utf-8"
+            ),
+        )
+
+        restored = evolution.rollback(
+            self.root, manifest["previous_snapshot"], "backport PR rejected"
+        )
+        self.assertEqual(restored["version"], 3)
+        self.assertEqual(restored["package_sha256"], self.base["package_sha256"])
+
+    def test_doc_skill_missing_or_mismatched_approval_rejected(self):
+        candidate = evolution.stage(self.root, self._proposal())
+        valid = self._approval(candidate)
+
+        for bad in (
+            None,
+            {**valid, "source_locator": "   "},
+            {**valid, "authorized_scope": ""},
+            {**valid, "base_sha256": "0" * 64},
+            {**valid, "candidate_sha256": "1" * 64},
+            {**valid, "changed_paths": ["skills/doc-format/SKILL.md"]},
+        ):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(evolution.EvolutionError, "user approval"),
+            ):
+                evolution.validate(self.root, candidate["id"], bad)
+            with self.assertRaisesRegex(evolution.EvolutionError, "user approval"):
+                evolution.publish(self.root, candidate["id"], bad)
+
+        self.assertEqual(
+            evolution.status(self.root)["candidates"][0]["state"], "pending"
+        )
+
+        pkg_file = (
+            self.root
+            / evolution.STATE
+            / "candidates"
+            / candidate["id"]
+            / "package/skills/doc-format/references/docx.md"
+        )
+        pkg_file.write_text("# tampered\n", encoding="utf-8")
+        with self.assertRaisesRegex(evolution.EvolutionError, "changed after staging"):
+            evolution.publish(self.root, candidate["id"], valid)
+
+    def test_doc_skill_boundary_rejects_scripts_hao_unknown_skill_and_mixed_tracks(
+        self,
+    ):
+        for bad_path in (
+            "skills/doc-format/scripts/audit_docx.py",
+            "skills/hao/SKILL.md",
+            "skills/doc-unknown/SKILL.md",
+            "skills/doc-format/references/../scripts/audit_docx.py",
+        ):
+            with (
+                self.subTest(bad_path=bad_path),
+                self.assertRaisesRegex(evolution.EvolutionError, "cannot alter"),
+            ):
+                evolution.stage(self.root, self._proposal(edits={bad_path: "edit\n"}))
+
+        with self.assertRaisesRegex(evolution.EvolutionError, "cannot mix"):
+            evolution.stage(
+                self.root,
+                self._proposal(
+                    edits={
+                        "SKILL.md": "# Changed dev\n",
+                        "skills/doc-format/SKILL.md": "# Changed doc\n",
+                    }
+                ),
+            )
+
+    def test_doc_skill_allows_adding_new_reference_in_existing_skill(self):
+        repo = self._make_git_repo()
+        proposal = self._proposal(
+            edits={"skills/doc-format/references/excel.md": "# Excel\nNew spec\n"},
+            focus="add excel format rules",
+        )
+        candidate = evolution.stage(self.root, proposal)
+        evolution.publish(self.root, candidate["id"], self._approval(candidate))
+        self.assertTrue(
+            (self.root / "skills/doc-format/references/excel.md").is_file()
+        )
+
+        record = evolution.backport(
+            self.root, candidate["id"], repo, base_ref="release/0.1.0"
+        )
+        self.assertRegex(
+            record["branch"], r"^docs/doc-skills-format-evolve-[0-9a-f]{8}$"
+        )
+        self.assertTrue((repo / "skills/doc-format/references/excel.md").is_file())
+        sync = evolution.check_sync(self.root, repo, ref=record["branch"])
+        self.assertTrue(sync["in_sync"], sync)
+
+    def test_backport_creates_policy_compliant_branch_commit_and_sync_checks(self):
+        repo = self._make_git_repo()
+        candidate = evolution.stage(self.root, self._proposal())
+
+        with self.assertRaisesRegex(evolution.EvolutionError, "only published"):
+            evolution.backport(self.root, candidate["id"], repo)
+
+        evolution.publish(self.root, candidate["id"], self._approval(candidate))
+        before_sync = evolution.check_sync(self.root, repo, ref="release/0.1.0")
+        self.assertFalse(before_sync["in_sync"])
+        self.assertEqual(
+            before_sync["modified"], ["skills/doc-format/references/docx.md"]
+        )
+
+        dirty_marker = repo / "untracked.txt"
+        dirty_marker.write_text("dirty\n", encoding="utf-8")
+        with self.assertRaisesRegex(evolution.EvolutionError, "uncommitted"):
+            evolution.backport(self.root, candidate["id"], repo)
+        dirty_marker.unlink()
+
+        record = evolution.backport(
+            self.root, candidate["id"], repo, base_ref="release/0.1.0"
+        )
+        policy = git_policy.load_policy(repo)
+        self.assertIsNone(git_policy.branch_error(record["branch"], policy))
+        subject = subprocess.run(
+            ["git", "-C", str(repo), "log", "-1", "--format=%s", record["commit"]],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        self.assertIsNone(git_policy.subject_error(subject, policy))
+
+        after_sync = evolution.check_sync(self.root, repo, ref=record["branch"])
+        self.assertTrue(after_sync["in_sync"], after_sync)
+
+        with self.assertRaisesRegex(evolution.EvolutionError, "branch already exists"):
+            evolution.backport(
+                self.root, candidate["id"], repo, branch=record["branch"]
+            )
+
+        subprocess.run(
+            ["git", "-C", str(repo), "checkout", "release/0.1.0"],
+            check=True,
+            capture_output=True,
+        )
+        (repo / "skills/doc-format/references/docx.md").write_text(
+            "# docx\nDrifted\n", encoding="utf-8"
+        )
+        subprocess.run(
+            ["git", "-C", str(repo), "commit", "-am", "docs(doc-skills): drift"],
+            check=True,
+            capture_output=True,
+        )
+        with self.assertRaisesRegex(evolution.EvolutionError, "drifted"):
+            evolution.backport(
+                self.root,
+                candidate["id"],
+                repo,
+                base_ref="release/0.1.0",
+                branch="docs/doc-skills-format-evolve-drift",
+            )
+        override = evolution.backport(
+            self.root,
+            candidate["id"],
+            repo,
+            base_ref="release/0.1.0",
+            branch="docs/doc-skills-format-evolve-override",
+            allow_base_drift=True,
+        )
+        self.assertTrue(
+            evolution.check_sync(self.root, repo, ref=override["branch"])["in_sync"]
+        )
+
+    def test_cli_approval_backport_and_check_sync_exit_codes(self):
+        repo = self._make_git_repo()
+        proposal_path = self.parent / "proposal.json"
+        proposal_path.write_text(json.dumps(self._proposal()), encoding="utf-8")
+
+        stage_out = subprocess.run(
+            [
+                sys.executable,
+                str(Path(evolution.__file__).resolve()),
+                "--root",
+                str(self.root),
+                "stage",
+                str(proposal_path),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        candidate = json.loads(stage_out)
+
+        approval_path = self.parent / "approval.json"
+        approval_path.write_text(
+            json.dumps(self._approval(candidate)), encoding="utf-8"
+        )
+
+        subprocess.run(
+            [
+                sys.executable,
+                str(Path(evolution.__file__).resolve()),
+                "--root",
+                str(self.root),
+                "validate",
+                candidate["id"],
+                "--approval",
+                str(approval_path),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        subprocess.run(
+            [
+                sys.executable,
+                str(Path(evolution.__file__).resolve()),
+                "--root",
+                str(self.root),
+                "publish",
+                candidate["id"],
+                "--approval",
+                str(approval_path),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+        drift_proc = subprocess.run(
+            [
+                sys.executable,
+                str(Path(evolution.__file__).resolve()),
+                "--root",
+                str(self.root),
+                "check-sync",
+                "--repo",
+                str(repo),
+                "--ref",
+                "release/0.1.0",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(drift_proc.returncode, 1)
+        self.assertFalse(json.loads(drift_proc.stdout)["in_sync"])
+
+        bp_out = subprocess.run(
+            [
+                sys.executable,
+                str(Path(evolution.__file__).resolve()),
+                "--root",
+                str(self.root),
+                "backport",
+                candidate["id"],
+                "--repo",
+                str(repo),
+                "--base-ref",
+                "release/0.1.0",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        bp_record = json.loads(bp_out)
+
+        ok_proc = subprocess.run(
+            [
+                sys.executable,
+                str(Path(evolution.__file__).resolve()),
+                "--root",
+                str(self.root),
+                "check-sync",
+                "--repo",
+                str(repo),
+                "--ref",
+                bp_record["branch"],
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(ok_proc.returncode, 0, ok_proc.stdout + ok_proc.stderr)
+        self.assertTrue(json.loads(ok_proc.stdout)["in_sync"])
 
 
 if __name__ == "__main__":

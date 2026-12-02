@@ -115,6 +115,34 @@ python3 scripts/skill_evolution.py --root /absolute/skill rollback SNAPSHOT_ID -
 
 正常回滚恢复该快照的全部正文、引用和脚本，并产生递增的新版本，保留已发布任务记录。未完成事务的恢复只接受记录中的快照并还原其 manifest。当前包存在无关改动时拒绝正常回滚，先保护并处理实际 diff；不覆盖另一个宿主的工作。EP / agentmemory 中的新记忆不属于包快照，不会随代码回退被覆盖。
 
+## 文档 skill 的用户批准制演进与回写（`doc-*`）
+
+文档规范的质量评判依赖人审而非固定自动程序，因此 `skills/doc-*`（目前为 `doc-format`、`doc-archive`、`doc-delivery`）走**用户批准制**通道，与开发 skill 的固定验收策略隔离：
+
+- **允许修改的路径**：仅已存在文档 skill 下的 `skills/doc-<name>/SKILL.md` 与一层 `skills/doc-<name>/references/*.md`（支持更新或新增参考文档）。
+- **禁止通过此通道修改**：脚本（`scripts/`）、测试（`tests/`）、主路由 `skills/hao/`、跨目录路径或不存在的新 skill，也不得与开发 skill（`SKILL.md`、`references/development-spec.md`）混在同一个候选中。
+- **批准凭证（`approval.json`）**：复用摘要绑定结构（`source_locator`、`authorized_scope`、`base_sha256`、`candidate_sha256`、`changed_paths`）。没有用户明确批准或摘要/路径不符时，候选永远停留在 `pending`。
+
+闭环流程：
+
+1. 用 `stage` 暂存候选（记录 `source_locators`、修改内容与范围），同时在 `aitodo` 的 `hao-skills` 项目记一条 `needs_me`，附上改动前后 diff 与适用条件。
+2. 用户明确批准后，将同意消息定位与摘要绑定为 `approval.json`，运行 `validate CANDIDATE_ID --approval /abs/approval.json` 与 `publish CANDIDATE_ID --approval /abs/approval.json`：立即生效到本机安装包并自动保存可回滚快照。
+3. 执行回写命令将已发布候选同步回 `hao-skills` 仓库新分支并提 PR：
+
+```sh
+python3 scripts/skill_evolution.py --root ~/.local/share/personal-dev-skill/skill \
+  backport CANDIDATE_ID --repo /Users/zouhao/skills/hao-skills --base-ref release/0.1.0
+```
+
+4. 回写 PR 合并后，核对仓库与本机安装包是否一致（一致返回 0，不一致返回 1）：
+
+```sh
+python3 scripts/skill_evolution.py --root ~/.local/share/personal-dev-skill/skill \
+  check-sync --repo /Users/zouhao/skills/hao-skills --ref release/0.1.0
+```
+
+若回写 PR 被拒绝，使用 `rollback SNAPSHOT_ID --reason '...'` 还原安装包即可。
+
 ## 参考机制
 
 - [Anthropic skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator)：最小规则、实际行为验证与迭代。
