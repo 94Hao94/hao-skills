@@ -13,6 +13,7 @@ import contextlib
 import difflib
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import uuid
@@ -40,6 +42,10 @@ EXCLUDED_DIRS = {
     "dist",
 }
 AUTO_PATHS = {"SKILL.md", "references/development-spec.md"}
+DOC_SKILL_MD_RE = re.compile(
+    r"^skills/(doc-[a-z0-9-]+)/(?:SKILL\.md|references/[A-Za-z0-9._-]+\.md)$"
+)
+EVOLUTION_MODES = {"harness", "user_approval"}
 KINDS = {"user_correction", "inferred_experience"}
 CASE_KINDS = {"target", "normal", "counterexample", "scope"}
 PROTECTED_TERMS = re.compile(
@@ -266,6 +272,32 @@ def configure_policy(root: Path, policy: dict) -> dict:
     return stored
 
 
+def _is_doc_skill_doc_path(root: Path, relative: str) -> bool:
+    match = DOC_SKILL_MD_RE.match(relative)
+    if not match or ".." in Path(relative).parts:
+        return False
+    skill_name = match.group(1)
+    return (root / "skills" / skill_name / "SKILL.md").is_file()
+
+
+def _classify_edits(root: Path, paths: list[str] | set[str]) -> str:
+    if not paths:
+        raise EvolutionError("candidate has no change")
+    path_set = set(paths)
+    core = {p for p in path_set if p in AUTO_PATHS}
+    doc = {p for p in path_set if _is_doc_skill_doc_path(root, p)}
+    invalid = path_set - core - doc
+    if invalid:
+        raise EvolutionError(
+            "automatic evolution cannot alter verifier, tests, scripts or policy"
+        )
+    if core and doc:
+        raise EvolutionError(
+            "cannot mix core development skill and doc skill edits in one candidate"
+        )
+    return "harness" if core else "user_approval"
+
+
 def stage(root: Path, proposal: dict) -> dict:
     root = Path(root).resolve()
     required = {
@@ -298,8 +330,9 @@ def stage(root: Path, proposal: dict) -> dict:
     edits = proposal["edits"]
     if not isinstance(edits, dict) or not 1 <= len(edits) <= 2:
         raise EvolutionError("a focused revision changes one or two core documents")
-    if set(edits) - AUTO_PATHS or not all(
-        isinstance(text, str) and text.strip() for text in edits.values()
+    if not all(
+        isinstance(path, str) and isinstance(text, str) and text.strip()
+        for path, text in edits.items()
     ):
         raise EvolutionError(
             "automatic evolution cannot alter verifier, tests, scripts or policy"
@@ -310,6 +343,7 @@ def stage(root: Path, proposal: dict) -> dict:
         )
     with _lock(root):
         base = verify_manifest(root)
+        mode = _classify_edits(root, set(edits))
         candidate_id = uuid.uuid4().hex
         directory = root / STATE / "candidates" / candidate_id
         _copy_package(root, directory / "baseline")
@@ -328,6 +362,7 @@ def stage(root: Path, proposal: dict) -> dict:
                 "base_version": base["version"],
                 "candidate_sha256": candidate_digest,
                 "changed_paths": sorted(edits),
+                "evolution_mode": mode,
                 "state": "pending",
             }
         )
@@ -385,11 +420,42 @@ def _bindings(root: Path, directory: Path, proposal: dict) -> dict:
         for path in set(baseline_files) | set(candidate_files)
         if baseline_files.get(path) != candidate_files.get(path)
     )
-    if actual_changes != proposal["changed_paths"] or set(actual_changes) - AUTO_PATHS:
+    expected_mode = proposal.get("evolution_mode", "harness")
+    try:
+        derived_mode = _classify_edits(directory / "baseline", actual_changes)
+    except EvolutionError as exc:
+        raise EvolutionError(
+            "candidate changed paths violate fixed automatic evolution boundary"
+        ) from exc
+    if actual_changes != proposal["changed_paths"] or derived_mode != expected_mode:
         raise EvolutionError(
             "candidate changed paths violate fixed automatic evolution boundary"
         )
     return current
+
+
+def _require_user_approval(proposal: dict, authorization: dict | None) -> dict:
+    required = {
+        "source_locator",
+        "base_sha256",
+        "candidate_sha256",
+        "changed_paths",
+        "authorized_scope",
+    }
+    if (
+        not isinstance(authorization, dict)
+        or not required.issubset(authorization)
+        or not isinstance(authorization["source_locator"], str)
+        or not authorization["source_locator"].strip()
+        or not isinstance(authorization["authorized_scope"], str)
+        or not authorization["authorized_scope"].strip()
+        or authorization["base_sha256"] != proposal["base_sha256"]
+        or authorization["candidate_sha256"] != proposal["candidate_sha256"]
+        or not isinstance(authorization["changed_paths"], list)
+        or sorted(authorization["changed_paths"]) != proposal["changed_paths"]
+    ):
+        raise EvolutionError("doc skill evolution requires digest-bound user approval")
+    return authorization
 
 
 def _authorization(directory: Path, proposal: dict, authorization: dict | None) -> None:
@@ -461,6 +527,26 @@ def validate(root: Path, candidate_id: str, authorization: dict | None = None) -
 def _validate_locked(root: Path, candidate_id: str, authorization: dict | None) -> dict:
     directory, proposal = _candidate(root, candidate_id)
     _bindings(root, directory, proposal)
+    mode = proposal.get("evolution_mode", "harness")
+    if mode not in EVOLUTION_MODES:
+        raise EvolutionError(f"unsupported evolution mode: {mode}")
+    if mode == "user_approval":
+        approved = _require_user_approval(proposal, authorization)
+        run_id = uuid.uuid4().hex
+        result = {
+            "schema_version": 1,
+            "mode": "user_approval",
+            "candidate_id": candidate_id,
+            "base_sha256": proposal["base_sha256"],
+            "candidate_sha256": proposal["candidate_sha256"],
+            "approval_sha256": _sha(_json(approved)),
+            "approval_source_locator": approved["source_locator"],
+            "authorized_scope": approved["authorized_scope"],
+            "run_id": run_id,
+            "accepted": True,
+        }
+        _atomic(directory / "validation.json", _json(result))
+        return result
     _authorization(directory, proposal, authorization)
     policy, policy_digest = _policy(root)
     if proposal["scope"] != policy["scope"]:
@@ -578,19 +664,27 @@ def publish(root: Path, candidate_id: str, authorization: dict | None = None) ->
                 "candidate remains pending: target/scope/regression checks failed"
             )
         # No trusting validation.json: results above were independently executed now.
+        mode = proposal.get("evolution_mode", "harness")
+        publish_meta = {
+            "candidate_id": candidate_id,
+            "evolution_mode": mode,
+            "source_locators": proposal["source_locators"],
+            "validation_sha256": _sha(_json(validation)),
+            "validation_run_id": validation["run_id"],
+            "published_tasks": current.get("published_tasks", [])
+            + [proposal["task_id"]],
+        }
+        if mode == "user_approval":
+            publish_meta["approval_source_locator"] = validation[
+                "approval_source_locator"
+            ]
+            publish_meta["approval_sha256"] = validation["approval_sha256"]
         manifest = _install(
             root,
             directory / "package",
             current,
             proposal["reason"],
-            {
-                "candidate_id": candidate_id,
-                "source_locators": proposal["source_locators"],
-                "validation_sha256": _sha(_json(validation)),
-                "validation_run_id": validation["run_id"],
-                "published_tasks": current.get("published_tasks", [])
-                + [proposal["task_id"]],
-            },
+            publish_meta,
         )
         proposal["state"] = "published"
         proposal["published_version"] = manifest["version"]
@@ -632,6 +726,243 @@ def rollback(root: Path, snapshot_id: str, reason: str) -> dict:
         )
 
 
+def _git(repo: Path, *args: str, text: bool = True) -> subprocess.CompletedProcess:
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=text,
+        check=False,
+    )
+    if proc.returncode:
+        stderr = (
+            proc.stderr.strip()
+            if text
+            else proc.stderr.decode("utf-8", errors="replace").strip()
+        )
+        detail = f": {stderr}" if stderr else ""
+        raise EvolutionError(f"git {' '.join(args[:2])} failed{detail}")
+    return proc
+
+
+def _default_backport_branch(proposal: dict, candidate_id: str) -> str:
+    mode = proposal.get("evolution_mode", "harness")
+    short_id = candidate_id[:8]
+    if mode == "user_approval":
+        suffixes = sorted(
+            {
+                DOC_SKILL_MD_RE.match(p).group(1).removeprefix("doc-")
+                for p in proposal["changed_paths"]
+                if DOC_SKILL_MD_RE.match(p)
+            }
+        )
+        if len(suffixes) == 1:
+            return f"docs/doc-skills-{suffixes[0]}-evolve-{short_id}"
+        return f"docs/doc-skills-evolve-{short_id}"
+    return f"docs/dev-spec-evolve-{short_id}"
+
+
+def backport(
+    root: Path,
+    candidate_id: str,
+    repo: Path,
+    base_ref: str | None = None,
+    branch: str | None = None,
+    allow_base_drift: bool = False,
+) -> dict:
+    """Apply a published candidate's edits onto a new branch in a clean git repo."""
+    root = Path(root).resolve()
+    with _lock(root, shared=True):
+        directory, proposal = _candidate(root, candidate_id)
+        if proposal.get("state") != "published":
+            raise EvolutionError("only published candidates can be backported")
+        if package_digest(directory / "baseline") != proposal["base_sha256"]:
+            raise EvolutionError("baseline snapshot integrity mismatch")
+        if package_digest(directory / "package") != proposal["candidate_sha256"]:
+            raise EvolutionError("candidate package integrity mismatch")
+        mode = proposal.get("evolution_mode", "harness")
+        if _classify_edits(directory / "baseline", proposal["changed_paths"]) != mode:
+            raise EvolutionError(
+                "candidate changed paths violate fixed automatic evolution boundary"
+            )
+        changed_paths = list(proposal["changed_paths"])
+        new_contents: dict[str, bytes] = {}
+        baseline_contents: dict[str, bytes | None] = {}
+        for relative in changed_paths:
+            new_contents[relative] = (directory / "package" / relative).read_bytes()
+            base_file = directory / "baseline" / relative
+            baseline_contents[relative] = base_file.read_bytes() if base_file.exists() else None
+        validation_path = directory / "validation.json"
+        approval_locator = None
+        if validation_path.is_file():
+            approval_locator = _read(validation_path).get("approval_source_locator")
+
+    repo = Path(repo).expanduser().resolve()
+    _git(repo, "rev-parse", "--show-toplevel")
+    if _git(repo, "status", "--porcelain").stdout.strip():
+        raise EvolutionError("target repository has uncommitted changes")
+
+    sym = subprocess.run(
+        ["git", "-C", str(repo), "symbolic-ref", "--quiet", "--short", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    orig_ref = sym.stdout.strip() if sym.returncode == 0 else _git(repo, "rev-parse", "HEAD").stdout.strip()
+    resolved_base = base_ref or orig_ref
+    _git(repo, "rev-parse", "--verify", resolved_base)
+
+    target_branch = branch or _default_backport_branch(proposal, candidate_id)
+    exists_proc = subprocess.run(
+        ["git", "-C", str(repo), "show-ref", "--verify", "--quiet", f"refs/heads/{target_branch}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if exists_proc.returncode == 0:
+        raise EvolutionError(f"branch already exists: {target_branch}")
+
+    if not allow_base_drift:
+        for relative in changed_paths:
+            obj_spec = f"{resolved_base}:{relative}"
+            has_obj = subprocess.run(
+                ["git", "-C", str(repo), "cat-file", "-e", obj_spec],
+                capture_output=True,
+                check=False,
+            )
+            repo_bytes = (
+                _git(repo, "show", obj_spec, text=False).stdout
+                if has_obj.returncode == 0
+                else None
+            )
+            if repo_bytes != baseline_contents[relative]:
+                raise EvolutionError(
+                    f"repository file drifted from candidate baseline: {relative}"
+                )
+
+    scope = "doc-skills" if mode == "user_approval" else "dev-spec"
+    desc = re.sub(r"\s+", " ", proposal["focus"]).strip()[:50].strip()
+    subject = f"docs({scope}): {desc}"
+    body_lines = [
+        f"Candidate-ID: {candidate_id}",
+        f"Published-Version: {proposal.get('published_version', '')}",
+        f"Evolution-Mode: {mode}",
+        f"Reason: {proposal['reason']}",
+        f"Scope: {proposal['scope']}",
+        f"Source-Locators: {', '.join(proposal['source_locators'])}",
+        f"Candidate-SHA256: {proposal['candidate_sha256']}",
+    ]
+    if approval_locator:
+        body_lines.append(f"Approval-Locator: {approval_locator}")
+    body = "\n".join(body_lines)
+
+    _git(repo, "checkout", "-b", target_branch, resolved_base)
+    created_files: list[Path] = []
+    try:
+        for relative in changed_paths:
+            dest = repo / relative
+            if not dest.exists():
+                created_files.append(dest)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(new_contents[relative])
+        if not _git(repo, "status", "--porcelain").stdout.strip():
+            raise EvolutionError("backport produced no diff against base_ref")
+        _git(repo, "add", "--", *changed_paths)
+        _git(repo, "commit", "-m", subject, "-m", body)
+        commit_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    except BaseException:
+        for path in created_files:
+            path.unlink(missing_ok=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "checkout", "--", "."],
+            capture_output=True,
+            check=False,
+        )
+        subprocess.run(
+            ["git", "-C", str(repo), "checkout", orig_ref],
+            capture_output=True,
+            check=False,
+        )
+        subprocess.run(
+            ["git", "-C", str(repo), "branch", "-D", target_branch],
+            capture_output=True,
+            check=False,
+        )
+        raise
+
+    record = {
+        "schema_version": 1,
+        "candidate_id": candidate_id,
+        "repo": str(repo),
+        "base_ref": resolved_base,
+        "branch": target_branch,
+        "commit": commit_sha,
+        "changed_paths": changed_paths,
+        "created_at": time.time(),
+    }
+    with _lock(root):
+        _atomic(directory / "backport.json", _json(record))
+    return record
+
+
+def _safe_extract_tar(archive_bytes: bytes, dest: Path) -> None:
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:") as tf:
+        for member in tf.getmembers():
+            rel = Path(member.name)
+            if rel.is_absolute() or ".." in rel.parts:
+                raise EvolutionError(f"unsafe archive entry: {member.name}")
+            if member.issym() or member.islnk():
+                raise EvolutionError(f"package symlink is unsupported: {member.name}")
+            target = dest / rel
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif member.isreg():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                handle = tf.extractfile(member)
+                if handle is None:
+                    raise EvolutionError(f"unable to extract archive entry: {member.name}")
+                target.write_bytes(handle.read())
+                os.chmod(target, member.mode & 0o777)
+
+
+def check_sync(root: Path, repo: Path, ref: str = "HEAD") -> dict:
+    """Compare verified installed package manifest against a clean git archive of repo@ref."""
+    root = Path(root).resolve()
+    with read_verified_package(root) as manifest:
+        installed_version = manifest["version"]
+        installed_sha = manifest["package_sha256"]
+        installed_files = dict(manifest["files"])
+
+    repo = Path(repo).expanduser().resolve()
+    repo_commit = _git(repo, "rev-parse", "--verify", ref).stdout.strip()
+    archive_bytes = _git(repo, "archive", "--format=tar", repo_commit, text=False).stdout
+
+    with tempfile.TemporaryDirectory() as tmp:
+        export_dir = Path(tmp) / "export"
+        export_dir.mkdir()
+        _safe_extract_tar(archive_bytes, export_dir)
+        repo_files = package_files(export_dir)
+        repo_sha = _files_digest(repo_files)
+
+    only_in_installed = sorted(set(installed_files) - set(repo_files))
+    only_in_repo = sorted(set(repo_files) - set(installed_files))
+    modified = sorted(
+        p
+        for p in set(installed_files) & set(repo_files)
+        if installed_files[p] != repo_files[p]
+    )
+    return {
+        "in_sync": not (only_in_installed or only_in_repo or modified),
+        "ref": ref,
+        "repo_commit": repo_commit,
+        "installed_version": installed_version,
+        "installed_package_sha256": installed_sha,
+        "repo_package_sha256": repo_sha,
+        "only_in_installed": only_in_installed,
+        "only_in_repo": only_in_repo,
+        "modified": modified,
+    }
+
+
 def status(root: Path) -> dict:
     root = Path(root).resolve()
     try:
@@ -670,12 +1001,22 @@ def main(argv=None) -> int:
     for name in ("validate", "publish"):
         action = sub.add_parser(name)
         action.add_argument("candidate_id")
-        action.add_argument("--authorization", type=Path)
+        action.add_argument("--authorization", "--approval", dest="authorization", type=Path)
+    bp = sub.add_parser("backport")
+    bp.add_argument("candidate_id")
+    bp.add_argument("--repo", required=True, type=Path)
+    bp.add_argument("--base-ref")
+    bp.add_argument("--branch")
+    bp.add_argument("--allow-base-drift", action="store_true")
+    sync = sub.add_parser("check-sync")
+    sync.add_argument("--repo", required=True, type=Path)
+    sync.add_argument("--ref", default="HEAD")
     undo = sub.add_parser("rollback")
     undo.add_argument("snapshot_id")
     undo.add_argument("--reason", required=True)
     sub.add_parser("status")
     args = parser.parse_args(argv)
+    exit_code = 0
     try:
         root = args.root.resolve()
         if args.command == "init":
@@ -689,12 +1030,24 @@ def main(argv=None) -> int:
             result = {"validate": validate, "publish": publish}[args.command](
                 root, args.candidate_id, authorization
             )
+        elif args.command == "backport":
+            result = backport(
+                root,
+                args.candidate_id,
+                args.repo,
+                base_ref=args.base_ref,
+                branch=args.branch,
+                allow_base_drift=args.allow_base_drift,
+            )
+        elif args.command == "check-sync":
+            result = check_sync(root, args.repo, ref=args.ref)
+            exit_code = 0 if result["in_sync"] else 1
         elif args.command == "rollback":
             result = rollback(root, args.snapshot_id, args.reason)
         else:
             result = status(root)
         print(_json(result).decode(), end="")
-        return 0
+        return exit_code
     except (EvolutionError, OSError) as exc:
         print(f"skill evolution: {exc}", file=sys.stderr)
         return 1

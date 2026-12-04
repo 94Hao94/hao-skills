@@ -37,12 +37,22 @@ class GateTests(unittest.TestCase):
             codex = self.run_gate()
             claude = self.run_gate("claude")
         self.assertIn(
-            "EP user_preference", codex["hookSpecificOutput"]["additionalContext"]
+            "EP for memory and recall",
+            codex["hookSpecificOutput"]["additionalContext"],
         )
         self.assertIn(
-            "agentmemory for project recall",
+            "memory/write only, no recall",
             claude["hookSpecificOutput"]["additionalContext"],
         )
+        self.assertIn(
+            "agentmemory option removed",
+            codex["hookSpecificOutput"]["additionalContext"],
+        )
+        self.assertIn(
+            "agentmemory option removed",
+            claude["hookSpecificOutput"]["additionalContext"],
+        )
+        self.assertNotIn("agentmemory for project recall", str(claude))
         self.assertNotIn("~/AI开发执行规范.md", str(codex))
         self.assertNotIn("GLOBAL_PINNED_SLOT", str(claude))
 
