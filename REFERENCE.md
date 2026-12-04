@@ -38,5 +38,5 @@ EvoSkill 工作流、Sentient EvoSkill 与 pskoett 的 self-improvement。
 不覆盖当前 SKILL.md 与包内规范。
 
 CodeGraph 是可选当前代码结构服务：先用当前工作区事实判断是否适用，
-失效时用 rg/源码/语言工具。Codex 历史由 EP 提供，Claude 历史由 agentmemory 提供；
-桥接的写入行为不授予 Codex 对 agentmemory 的读取权限。
+失效时用 rg/源码/语言工具。记忆规范已去除 agentmemory 选项：除 Claude 外的宿主
+统一由 EP 提供记忆与召回，Claude 只做记忆不做召回。

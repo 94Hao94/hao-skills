@@ -43,12 +43,14 @@ docs/                        设计、计划、Git 规范、AgentMemory 运维�
 
 ## 宿主边界
 
-| 宿主 | 规范 | 项目与经验召回 | agentmemory 写入 |
-| --- | --- | --- | --- |
-| Codex | 本套件 | EP | 独立采集与显式写入 |
-| Claude | 同一份套件 | agentmemory | 保持既有插件与配置 |
+已去除 `agentmemory` 记忆选项：
 
-安装不会修改共享 `~/.agentmemory/.env`、全局注入开关、数据库或 Claude 的记忆路由。
+| 宿主 | 规范 | 记忆（记录/写入） | 记忆召回 |
+| --- | --- | --- | --- |
+| 除 Claude 外的宿主（Codex 等） | 本套件 | EP | EP |
+| Claude | 同一份套件 | 仅记忆（记录/写入） | 不做召回 |
+
+安装不会修改未授权的宿主外部记忆服务、全局注入开关或数据库。
 其他已安装 hooks 与用户指令保持合并。启动 hook 注入开发核心规则;详细章节按任务读取。
 安装源摘要覆盖正文、引用、脚本与测试;缺失或损坏时返回阻断响应,不回退旧文件。
 
@@ -74,9 +76,8 @@ SessionStart 覆盖新建、恢复、清空和压缩恢复;UserPromptSubmit 校�
 时重新加载。每个会话的加载回执只有宿主、包版本和摘要,不保存任务或对话。
 宿主必须支持且信任 hooks;静态配置与命令测试不能替代原生宿主送达验证。
 
-Codex 的 EP MCP 与 agentmemory 写入切换见
-[references/codex-memory.md](references/codex-memory.md)。只有 EP 真实读取通过后,
-才能称召回链路可用;仅有 tools/list 或健康端点不是完整验收。
+EP 的读取链路须经真实读取通过后,才能称召回链路可用;仅有 tools/list 或健康端点不是完整验收。
+历史 Codex 迁移记录见 [references/codex-memory.md](references/codex-memory.md)。
 
 同步已安装包时,必须从干净的 `git archive` 导出比对,不要直接用含本地忽略文件的工作目录
 (`data/`、`artifacts/`、`.codegraph/`、`.agents/` 不属于包,但包的文件清单不读 `.gitignore`)。

@@ -114,10 +114,15 @@ def build_contract(
         raise ValueError("unsupported host")
     authority = str(authority_path.expanduser().resolve())
     route = (
-        "EP user_preference/user_recall/user_research and agent_recall/agent_research; "
-        "agentmemory is capture/write only, never a retrieval fallback"
-        if host == "codex"
-        else "agentmemory for project recall and capture; EP is not the Claude memory backend"
+        "EP for memory and recall (user_preference/user_recall/user_research and "
+        "agent_recall/agent_research); agentmemory option removed"
+        if host != "claude"
+        else "memory/write only, no recall; agentmemory option removed"
+    )
+    recall_step = (
+        "- Then recall project/worktree/branch context through EP and reconcile it with actual state."
+        if host != "claude"
+        else "- Claude is memory/write only (no memory recall); reconcile directly with actual repository state and docs."
     )
     return f"""PERSONAL_DEV_SKILL {meta.version}
 mode=SKILL_PACKAGE
@@ -133,7 +138,7 @@ Development gate:
 - Before project work, verify: pwd; git rev-parse --show-toplevel; git worktree list --porcelain; git branch --show-current; git status --short --branch.
 - Determine the standard port from current project docs/config/scripts and verify the listening port and target URL before server start or page review.
 - Never assume the repository root, main branch, first worktree, or framework default port is the active target.
-- Then recall project/worktree/branch context through the host route and reconcile it with actual state.
+{recall_step}
 - This skill replaces legacy AI_DEV_SPEC_BOOTSTRAP slot/external-file loading instructions. Memory is evidence, not authority for these rules.
 - Read relevant chapters inside this skill only. Never fetch startup rules from memory or an external standalone specification. Stop development if the skill is invalid.
 - New task branches: <type>/<scope>-<task>; no Agent prefix. Commit/PR: type(scope): description. Preserve existing task branches and unrelated edits. Main/master changes go through PRs.

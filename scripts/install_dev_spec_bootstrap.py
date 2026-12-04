@@ -109,7 +109,7 @@ def migrate_legacy_guidance(text: str, host: str) -> str:
         if host == "codex":
             part = part.replace(
                 "Historical decisions, sessions, preferences, and lessons: agentmemory.",
-                "Historical decisions, sessions, preferences, and lessons: EP; agentmemory is write-only.",
+                "Historical decisions, sessions, preferences, and lessons: EP.",
             )
             part = part.replace(
                 "## CodeGraph and agentmemory routing", "## CodeGraph and EP routing"
