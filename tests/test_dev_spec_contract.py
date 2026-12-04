@@ -34,6 +34,24 @@ class ContractTests(unittest.TestCase):
         self.assertIn("git worktree list --porcelain", contract)
         self.assertIn("git branch --show-current", contract)
         self.assertIn("standard port", contract)
+        self.assertIn("EP for memory and recall", contract)
+        self.assertIn("agentmemory option removed", contract)
+        self.assertEqual(validate_contract(contract), [])
+
+    def test_claude_contract_is_memory_only_without_recall_or_agentmemory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "spec.md"
+            path.write_text(
+                "# AI 开发执行规范\n\n> 规范版本：v2.0\n",
+                encoding="utf-8",
+            )
+            meta = parse_spec(path)
+            contract = build_contract(meta, path, host="claude")
+
+        self.assertIn("host=claude; memory_route=memory/write only, no recall", contract)
+        self.assertIn("agentmemory option removed", contract)
+        self.assertIn("no memory recall", contract)
+        self.assertNotIn("agentmemory for project recall", contract)
         self.assertEqual(validate_contract(contract), [])
 
     def test_parse_rejects_missing_version(self):
