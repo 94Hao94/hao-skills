@@ -22,7 +22,7 @@ Hao 的个人 skill 套件:一个主 skill 加若干领域 skill,Codex 与 Claud
 
 ```text
 SKILL.md                     setup-dev-spec-memory 的入口(包根即该 skill)
-references/                  开发规范 v2.1、自进化协议、宿主记忆接入
+references/                  开发规范 v2.2、自进化协议、宿主记忆接入
 skills/
   hao/                       主 skill(路由表)
   doc-format/                文档格式规范与 audit_docx.py 自检脚本
@@ -41,12 +41,12 @@ docs/                        设计、计划、Git 规范
 
 ## 宿主边界
 
-记忆系统只有 EP（接入见 [references/host-memory.md](references/host-memory.md)）：
+外置记忆系统只有 EP（接入见 [references/host-memory.md](references/host-memory.md)）：
 
 | 宿主 | 规范 | 记忆（记录/写入） | 记忆召回 |
 | --- | --- | --- | --- |
 | 除 Claude 外的宿主（Codex 等） | 本套件 | EP | EP |
-| Claude | 同一份套件 | EP（显式写入） | 不做召回 |
+| Claude | 同一份套件 | EP（显式写入）、自带项目记忆 | 自带项目记忆与近期会话，不读取 EP（对照实验） |
 
 安装不会修改未授权的宿主外部记忆服务、全局注入开关或数据库。
 其他已安装 hooks 与用户指令保持合并。启动 hook 注入开发核心规则;详细章节按任务读取。
@@ -84,14 +84,14 @@ EP 的读取链路须经真实读取通过后,才能称召回链路可用;仅有
 详细协议见 [references/evolution.md](references/evolution.md):
 
 - 明确纠正按原意和适用条件修订;推断经验先做候选。
-- 发布重新运行固定的旧版/新版行为验收,不接受候选自带的分数或"已通过"声明。
+- 默认由用户批准绑定摘要的候选后发布;配置固定验收器后,开发规范改由旧版/新版行为验收把关,不接受候选自带的分数或"已通过"声明。
 - 正常、反例和范围案例不得回归;无目标改善证据保持 pending。
-- 每任务至多自动发布一个聚焦修订;共享锁、基线校验和完整包快照防止并发覆盖。
+- 每任务至多发布一个聚焦修订;共享锁、基线校验和完整包快照防止并发覆盖。
 - 保护性边界需要针对性用户授权;自动候选不能改验证器、脚本或验收标准。
 
 本包提供发布机制与必要检查,不内置虚假的通用"语义改进"验收器。
-开发 skill 针对实际改进先冻结独立目标与保留案例,再配置包外验收策略;文档 skill(`skills/doc-*`
-的 `SKILL.md` 与 `references/*.md`)采用用户批准制,经用户摘要绑定批准后即时发布并保留快照,
+开发规范、文档 skill(`skills/doc-*` 的 `SKILL.md` 与 `references/*.md`)和 `hao` 路由表默认都采用
+用户批准制,经用户摘要绑定批准后即时发布并保留快照,
 再通过 `backport` 回写仓库新分支开 PR,并用 `check-sync` 核对仓库与本机安装包一致性。
 
 ## 统一 Git 规范
@@ -115,7 +115,7 @@ git diff --check
 ## 文档导航
 
 - [维护参考](REFERENCE.md)
-- [开发规范 v2.1](references/development-spec.md)
+- [开发规范 v2.2](references/development-spec.md)
 - [自进化协议](references/evolution.md)
 - [个人 skill 套件设计](docs/superpowers/specs/2026-11-10-personal-skill-suite-design.md)
 - [文档类 skill 设计](docs/superpowers/specs/2026-12-02-doc-skills-design.md)

@@ -37,4 +37,4 @@ EvoSkill 工作流、Sentient EvoSkill 与 pskoett 的 self-improvement。
 
 CodeGraph 是可选当前代码结构服务：先用当前工作区事实判断是否适用，
 失效时用 rg/源码/语言工具。记忆统一由 EP 提供：除 Claude 外的宿主可记录和召回，
-Claude 只做显式写入，见 [宿主记忆接入](references/host-memory.md)。
+Claude 对 EP 只做显式写入，上下文来自自带项目记忆和近期会话，见 [宿主记忆接入](references/host-memory.md)。

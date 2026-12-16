@@ -50,7 +50,8 @@ class ContractTests(unittest.TestCase):
 
         self.assertIn("host=claude; memory_route=EP write only", contract)
         self.assertIn("evolving_profile_writer", contract)
-        self.assertIn("no memory recall", contract)
+        self.assertIn("never recalls from EP", contract)
+        self.assertIn("built-in project memory", contract)
         self.assertNotIn("agentmemory", contract)
         self.assertEqual(validate_contract(contract), [])
 

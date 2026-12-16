@@ -81,7 +81,7 @@ def _build_docx(
     body_chunks: list[str] = []
     for style_id, text, color, bold, sz in paragraphs or [
         ("Heading1", "一  总则", "000000", True, 30),
-        (None, "正文内容。合同编号：HKYJ-2026-001。", "000000", False, 21),
+        (None, "正文内容。合同编号：ABC-2026-001。", "000000", False, 21),
     ]:
         p_pr = f'<w:pPr><w:pStyle w:val="{escape(style_id)}"/></w:pPr>' if style_id else ""
         r_pr_parts: list[str] = []
@@ -220,6 +220,18 @@ class SkillStructureTests(unittest.TestCase):
         self.assertLessEqual(len(hao_bytes), 2500)
 
 
+class StatusWordTests(unittest.TestCase):
+    def test_recommended_status_words_pass_external_preset(self):
+        for name in ("SKILL.md", "references/docx.md", "references/pitfalls.md"):
+            text = (ROOT / "skills/doc-format" / name).read_text(encoding="utf-8")
+            groups = re.findall(r"如「([^」]+ / [^」]+)」", text)
+            groups += re.findall(r"写明「([^」]+ / [^」]+)」", text)
+            self.assertTrue(groups, name)
+            for word in " / ".join(groups).split(" / "):
+                for banned in audit_mod.EXTERNAL_BANNED_PRESET:
+                    self.assertNotIn(banned, word, name)
+
+
 class AuditDocxTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -250,7 +262,7 @@ class AuditDocxTests(unittest.TestCase):
                 }
             ],
         )
-        res = self._run_cli(p, "--json", "--require", "HKYJ-2026-001")
+        res = self._run_cli(p, "--json", "--require", "ABC-2026-001")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         payload = json.loads(res.stdout)
         self.assertTrue(payload["passed"])
