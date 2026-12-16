@@ -1,47 +1,32 @@
 #!/usr/bin/env python3
-"""Define the optional CodeGraph and agentmemory integration contract."""
+"""Define the optional CodeGraph version pin, routing text, and status checks."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, FrozenSet, List, Mapping
+from typing import Any, List, Mapping
 
 
-PINNED_CODEGRAPH_VERSION = "1.5.0"
-CONFIG_SCHEMA = "codegraph-agentmemory-config/v1"
-BRIDGE_EVENTS = frozenset({"commit", "task_completed", "architecture_decision"})
+PINNED_CODEGRAPH_VERSION = "1.6.0"
+CONFIG_SCHEMA = "codegraph-config/v1"
+# Marker names predate the agentmemory removal; installed guidance files still use them.
 ROUTING_START = "<!-- codegraph-agentmemory-routing:start -->"
 ROUTING_END = "<!-- codegraph-agentmemory-routing:end -->"
 
 
 @dataclass(frozen=True)
-class DigestLimits:
-    """Bound every list and text field stored by the event bridge."""
-
-    changed_files: int
-    affected_symbols: int
-    affected_tests: int
-    decision_characters: int
-    summary_characters: int
-    serialized_bytes: int
-
-
-@dataclass(frozen=True)
 class IntegrationConfig:
-    """Repository-local identity, version pin, limits, and event switches."""
+    """Repository-local CodeGraph version pin."""
 
     schema: str
-    project_id: str
     codegraph_version: str
-    enabled_events: FrozenSet[str]
-    limits: DigestLimits
 
 
 @dataclass(frozen=True)
 class CodeGraphStatus:
-    """The stable subset of CodeGraph v1.5.0 status JSON used by this project."""
+    """The stable subset of CodeGraph status JSON used by this project."""
 
     initialized: bool
     version: str
@@ -66,7 +51,7 @@ def load_config(path: Path) -> IntegrationConfig:
         A validated immutable integration configuration.
 
     Raises:
-        ValueError: The schema, project identity, version, event, or limit is invalid.
+        ValueError: The schema or version is invalid.
         OSError: The configuration cannot be read.
         json.JSONDecodeError: The configuration is not valid JSON.
     """
@@ -77,51 +62,11 @@ def load_config(path: Path) -> IntegrationConfig:
     if payload.get("schema") != CONFIG_SCHEMA:
         raise ValueError("unsupported integration config schema")
 
-    project_id = payload.get("project_id")
-    if (
-        not isinstance(project_id, str)
-        or not project_id.strip()
-        or project_id.startswith(("/", "~"))
-        or "/Users/" in project_id
-    ):
-        raise ValueError("project_id must be a stable identifier, not a filesystem path")
-
     version = payload.get("codegraph_version")
     if version != PINNED_CODEGRAPH_VERSION:
         raise ValueError("CodeGraph version must be pinned to %s" % PINNED_CODEGRAPH_VERSION)
 
-    raw_events = payload.get("enabled_events")
-    if not isinstance(raw_events, list) or not all(isinstance(item, str) for item in raw_events):
-        raise ValueError("enabled_events must be a string array")
-    unknown_events = sorted(set(raw_events) - BRIDGE_EVENTS)
-    if unknown_events:
-        raise ValueError("unknown bridge event: %s" % ", ".join(unknown_events))
-
-    raw_limits = payload.get("limits")
-    if not isinstance(raw_limits, dict):
-        raise ValueError("limits must be a JSON object")
-    names = (
-        "changed_files",
-        "affected_symbols",
-        "affected_tests",
-        "decision_characters",
-        "summary_characters",
-        "serialized_bytes",
-    )
-    values = {}
-    for name in names:
-        value = raw_limits.get(name)
-        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-            raise ValueError("limit %s must be a positive integer" % name)
-        values[name] = value
-
-    return IntegrationConfig(
-        schema=CONFIG_SCHEMA,
-        project_id=project_id,
-        codegraph_version=version,
-        enabled_events=frozenset(raw_events),
-        limits=DigestLimits(**values),
-    )
+    return IntegrationConfig(schema=CONFIG_SCHEMA, codegraph_version=version)
 
 
 def render_routing_block() -> str:
@@ -132,10 +77,10 @@ def render_routing_block() -> str:
     """
 
     return f"""{ROUTING_START}
-## CodeGraph and agentmemory routing
+## CodeGraph and EP routing
 
 - Current symbols, callers, flows, and impact: one narrow `codegraph_explore` call with `maxFiles` at most 6 in indexed repositories; retain at most 25 symbols and 30 relationships.
-- Historical decisions, sessions, preferences, and lessons: agentmemory.
+- Historical decisions, sessions, preferences, and lessons: EP, following the host memory route.
 - Mixed questions: query each source once and label current structure separately from historical rationale.
 - Missing, stale, unsupported, or failed CodeGraph: use `rg`, language tools, source, and tests.
 - Before modifying code, source and tests remain authoritative; CodeGraph is optional and never part of SessionStart or the development gate.
