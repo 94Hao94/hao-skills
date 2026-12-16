@@ -43,7 +43,8 @@ EXCLUDED_DIRS = {
 }
 AUTO_PATHS = {"SKILL.md", "references/development-spec.md"}
 DOC_SKILL_MD_RE = re.compile(
-    r"^skills/(doc-[a-z0-9-]+)/(?:SKILL\.md|references/[A-Za-z0-9._-]+\.md)$"
+    r"^skills/(?:(doc-[a-z0-9-]+)/(?:SKILL\.md|references/[A-Za-z0-9._-]+\.md)"
+    r"|(hao)/SKILL\.md)$"
 )
 EVOLUTION_MODES = {"harness", "user_approval"}
 KINDS = {"user_correction", "inferred_experience"}
@@ -276,11 +277,12 @@ def _is_doc_skill_doc_path(root: Path, relative: str) -> bool:
     match = DOC_SKILL_MD_RE.match(relative)
     if not match or ".." in Path(relative).parts:
         return False
-    skill_name = match.group(1)
+    skill_name = match.group(1) or match.group(2)
     return (root / "skills" / skill_name / "SKILL.md").is_file()
 
 
-def _classify_edits(root: Path, paths: list[str] | set[str]) -> str:
+def _edit_track(root: Path, paths: list[str] | set[str]) -> str:
+    """Return "core" or "doc" for an allowed path set; reject anything else."""
     if not paths:
         raise EvolutionError("candidate has no change")
     path_set = set(paths)
@@ -295,7 +297,17 @@ def _classify_edits(root: Path, paths: list[str] | set[str]) -> str:
         raise EvolutionError(
             "cannot mix core development skill and doc skill edits in one candidate"
         )
-    return "harness" if core else "user_approval"
+    return "core" if core else "doc"
+
+
+def _evolution_mode(root: Path, track: str) -> str:
+    """Core rules use the pinned harness when configured, otherwise user approval.
+
+    root must be the live package: snapshots and candidates carry no policy state.
+    """
+    if track == "core" and (root / STATE / "policy.json").exists():
+        return "harness"
+    return "user_approval"
 
 
 def stage(root: Path, proposal: dict) -> dict:
@@ -343,7 +355,7 @@ def stage(root: Path, proposal: dict) -> dict:
         )
     with _lock(root):
         base = verify_manifest(root)
-        mode = _classify_edits(root, set(edits))
+        mode = _evolution_mode(root, _edit_track(root, set(edits)))
         candidate_id = uuid.uuid4().hex
         directory = root / STATE / "candidates" / candidate_id
         _copy_package(root, directory / "baseline")
@@ -422,12 +434,16 @@ def _bindings(root: Path, directory: Path, proposal: dict) -> dict:
     )
     expected_mode = proposal.get("evolution_mode", "harness")
     try:
-        derived_mode = _classify_edits(directory / "baseline", actual_changes)
+        derived_mode = _evolution_mode(
+            root, _edit_track(directory / "baseline", actual_changes)
+        )
     except EvolutionError as exc:
         raise EvolutionError(
             "candidate changed paths violate fixed automatic evolution boundary"
         ) from exc
-    if actual_changes != proposal["changed_paths"] or derived_mode != expected_mode:
+    if derived_mode != expected_mode:
+        raise EvolutionError("evolution mode changed after staging; restage")
+    if actual_changes != proposal["changed_paths"]:
         raise EvolutionError(
             "candidate changed paths violate fixed automatic evolution boundary"
         )
@@ -454,7 +470,7 @@ def _require_user_approval(proposal: dict, authorization: dict | None) -> dict:
         or not isinstance(authorization["changed_paths"], list)
         or sorted(authorization["changed_paths"]) != proposal["changed_paths"]
     ):
-        raise EvolutionError("doc skill evolution requires digest-bound user approval")
+        raise EvolutionError("publication requires digest-bound user approval")
     return authorization
 
 
@@ -744,16 +760,12 @@ def _git(repo: Path, *args: str, text: bool = True) -> subprocess.CompletedProce
     return proc
 
 
-def _default_backport_branch(proposal: dict, candidate_id: str) -> str:
-    mode = proposal.get("evolution_mode", "harness")
+def _default_backport_branch(proposal: dict, candidate_id: str, track: str) -> str:
     short_id = candidate_id[:8]
-    if mode == "user_approval":
+    if track == "doc":
+        matches = [DOC_SKILL_MD_RE.match(p) for p in proposal["changed_paths"]]
         suffixes = sorted(
-            {
-                DOC_SKILL_MD_RE.match(p).group(1).removeprefix("doc-")
-                for p in proposal["changed_paths"]
-                if DOC_SKILL_MD_RE.match(p)
-            }
+            {(m.group(1) or m.group(2)).removeprefix("doc-") for m in matches if m}
         )
         if len(suffixes) == 1:
             return f"docs/doc-skills-{suffixes[0]}-evolve-{short_id}"
@@ -780,7 +792,8 @@ def backport(
         if package_digest(directory / "package") != proposal["candidate_sha256"]:
             raise EvolutionError("candidate package integrity mismatch")
         mode = proposal.get("evolution_mode", "harness")
-        if _classify_edits(directory / "baseline", proposal["changed_paths"]) != mode:
+        track = _edit_track(directory / "baseline", proposal["changed_paths"])
+        if track == "doc" and mode != "user_approval":
             raise EvolutionError(
                 "candidate changed paths violate fixed automatic evolution boundary"
             )
@@ -811,7 +824,7 @@ def backport(
     resolved_base = base_ref or orig_ref
     _git(repo, "rev-parse", "--verify", resolved_base)
 
-    target_branch = branch or _default_backport_branch(proposal, candidate_id)
+    target_branch = branch or _default_backport_branch(proposal, candidate_id, track)
     exists_proc = subprocess.run(
         ["git", "-C", str(repo), "show-ref", "--verify", "--quiet", f"refs/heads/{target_branch}"],
         capture_output=True,
@@ -839,7 +852,7 @@ def backport(
                     f"repository file drifted from candidate baseline: {relative}"
                 )
 
-    scope = "doc-skills" if mode == "user_approval" else "dev-spec"
+    scope = "doc-skills" if track == "doc" else "dev-spec"
     desc = re.sub(r"\s+", " ", proposal["focus"]).strip()[:50].strip()
     subject = f"docs({scope}): {desc}"
     body_lines = [

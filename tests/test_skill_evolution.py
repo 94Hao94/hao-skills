@@ -104,8 +104,11 @@ class EvolutionTests(unittest.TestCase):
     def test_single_unverified_inference_stays_pending(self):
         candidate = self.stage()
         (self.root / evolution.STATE / "policy.json").unlink()
-        with self.assertRaisesRegex(evolution.EvolutionError, "missing JSON"):
+        with self.assertRaisesRegex(evolution.EvolutionError, "mode changed"):
             evolution.publish(self.root, candidate["id"])
+        restaged = self.stage()
+        with self.assertRaisesRegex(evolution.EvolutionError, "user approval"):
+            evolution.publish(self.root, restaged["id"])
         self.assertEqual(
             evolution.status(self.root)["candidates"][0]["state"], "pending"
         )
@@ -520,12 +523,12 @@ class DocSkillEvolutionTests(unittest.TestCase):
         with self.assertRaisesRegex(evolution.EvolutionError, "changed after staging"):
             evolution.publish(self.root, candidate["id"], valid)
 
-    def test_doc_skill_boundary_rejects_scripts_hao_unknown_skill_and_mixed_tracks(
+    def test_doc_skill_boundary_rejects_scripts_hao_extras_unknown_skill_and_mixed_tracks(
         self,
     ):
         for bad_path in (
             "skills/doc-format/scripts/audit_docx.py",
-            "skills/hao/SKILL.md",
+            "skills/hao/references/extra.md",
             "skills/doc-unknown/SKILL.md",
             "skills/doc-format/references/../scripts/audit_docx.py",
         ):
@@ -545,6 +548,60 @@ class DocSkillEvolutionTests(unittest.TestCase):
                     }
                 ),
             )
+
+    def test_hao_router_and_core_spec_publish_by_approval_and_backport(self):
+        cases = (
+            ("skills/hao/SKILL.md", r"^docs/doc-skills-hao-evolve-", "docs(doc-skills): "),
+            ("references/development-spec.md", r"^docs/dev-spec-evolve-", "docs(dev-spec): "),
+        )
+        repo = self._make_git_repo()
+        policy = git_policy.load_policy(repo)
+        for path, branch, subject in cases:
+            with self.subTest(path=path):
+                candidate = evolution.stage(
+                    self.root, self._proposal(edits={path: FIXED}, task=path)
+                )
+                self.assertEqual(candidate["evolution_mode"], "user_approval")
+                with self.assertRaisesRegex(evolution.EvolutionError, "user approval"):
+                    evolution.publish(self.root, candidate["id"])
+                evolution.publish(self.root, candidate["id"], self._approval(candidate))
+                self.assertEqual((self.root / path).read_text(), FIXED)
+                record = evolution.backport(
+                    self.root, candidate["id"], repo, base_ref="release/0.1.0"
+                )
+                self.assertRegex(record["branch"], branch)
+                self.assertIsNone(git_policy.branch_error(record["branch"], policy))
+                title = subprocess.run(
+                    ["git", "-C", str(repo), "log", "-1", "--format=%s", record["branch"]],
+                    check=True, capture_output=True, text=True,
+                ).stdout.strip()
+                self.assertTrue(title.startswith(subject), title)
+                self.assertIsNone(git_policy.subject_error(title, policy))
+
+    def test_configured_harness_cannot_be_bypassed_with_user_approval(self):
+        edits = {"references/development-spec.md": FIXED}
+        early = evolution.stage(self.root, self._proposal(edits=edits))
+        harness = self.parent / "acceptance.py"
+        harness.write_text("import json; print(json.dumps({'passed': False, 'scope_matches': True}))")
+        evolution.configure_policy(
+            self.root,
+            {
+                "harness": [sys.executable, str(harness)],
+                "harness_artifacts": [str(harness)],
+                "scope": "doc-format",
+                "approval_source_locator": "user:policy",
+                "cases": [
+                    {"id": kind, "kind": kind}
+                    for kind in ("target", "normal", "counterexample", "scope")
+                ],
+            },
+        )
+        with self.assertRaisesRegex(evolution.EvolutionError, "mode changed"):
+            evolution.publish(self.root, early["id"], self._approval(early))
+        late = evolution.stage(self.root, self._proposal(edits=edits))
+        self.assertEqual(late["evolution_mode"], "harness")
+        with self.assertRaisesRegex(evolution.EvolutionError, "remains pending"):
+            evolution.publish(self.root, late["id"], self._approval(late))
 
     def test_doc_skill_allows_adding_new_reference_in_existing_skill(self):
         repo = self._make_git_repo()

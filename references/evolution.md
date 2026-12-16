@@ -1,15 +1,24 @@
 # 开发规范的有证据演进
 
-本流程只更新通用开发方法。项目事实、原始会话、排错日志继续按宿主记忆规则记入 EP；此目录不建立另一套本地记忆。候选包、验收布尔结果、版本快照和来源定位属于发布治理资料。
+本流程只更新通用开发方法。项目事实和可复用的排错结论按宿主记忆规则记入 EP；此目录不建立另一套本地记忆。候选包、验收布尔结果、版本快照和来源定位属于发布治理资料。
 
 ## 两条路径
 
-- 用户明确纠正：保留其条件、例外及原意，形成一个聚焦候选；冲突、适用范围和回归检查通过后发布，同一要求无需重复确认。
-- Agent 总结经验：先形成候选，标明来源、问题对应的通用方法、适用范围和原因。一次成功、重复次数、模型自评都不能直接晋升；必须有实际旧版/新版对照证据。
+- 用户明确纠正：保留其条件、例外及原意，形成一个聚焦候选；检查冲突和适用范围后向用户展示差异，批准后发布。
+- Agent 总结经验：先形成候选，标明来源、问题对应的通用方法、适用范围和原因。一次成功、重复次数、模型自评都不能直接晋升；必须附实际旧版/新版对照证据，再由用户批准。
 
-每个任务至多自动发布一次聚焦修订。新增经验优先修正现有条款，合并重复规则。没有固定的“重复 N 次就成立”阈值；证据不足时保持 pending。
+发布由哪一方把关，取决于修改对象和本机是否配置了固定验收器：
 
-正常自动演进只允许修改 `SKILL.md` 与 `references/development-spec.md`，每次至多两个文件。验收器、测试、脚本、hook、安装器、演进规则不能通过候选修改。维护这些文件需要走另一次明确授权的开发流程。
+| 修改对象 | 未配置验收器（默认） | 已配置验收器 |
+| --- | --- | --- |
+| `SKILL.md`、`references/development-spec.md` | 用户批准 | 固定验收器；保护性变更另需授权 |
+| `skills/doc-*` 文档、`skills/hao/SKILL.md` | 用户批准 | 用户批准 |
+
+暂存后才配置或移除验收器时，原候选失效，须重新 stage。
+
+每个任务至多发布一次聚焦修订。新增经验优先修正现有条款，合并重复规则。没有固定的“重复 N 次就成立”阈值；证据不足时保持 pending。
+
+开发规范的候选只允许修改 `SKILL.md` 与 `references/development-spec.md`，每次至多两个文件。验收器、测试、脚本、hook、安装器、演进规则不能通过候选修改。维护这些文件需要走另一次明确授权的开发流程。
 
 权限扩大、记忆路由、强制启动和重大流程改变需要针对该候选的明确用户授权。工具会检查变更中的保护词及声明的保护范围，但文字检测不等同于语义审查；Agent 必须主动声明保护性改变，固定验收器的 scope 案例还应检测绕过、过度概括和冲突。不得通过换同义词、删除声明或伪造授权来绕过边界。
 
@@ -23,7 +32,7 @@
 
 `.evolution/` 保存锁、候选、治理策略、最小验收结果和整包快照，不进入技能正文。不要将该目录安装为独立记忆系统。已安装包的手工维护也必须在检查实际 diff 后生成新的有效 manifest；不能删除 manifest 后重建来掩盖不明变更。
 
-## 固定验收器
+## 固定验收器（可选）
 
 候选不能自带或替换验收标准。先由用户授权的安装流程准备一个包外验收程序及固定案例，再执行：
 
@@ -63,7 +72,7 @@ python3 scripts/skill_evolution.py --root /absolute/skill configure-policy /abso
 {"passed": true, "scope_matches": true}
 ```
 
-目标案例中至少一项从旧版失败变成新版通过；新版必须通过全部目标、正常、反例和范围案例，两版的 scope 都必须匹配。不匹配、超时、非 JSON、非零退出或验收器摘要变化都拒绝晋升。当前实现有意不安装虚假的默认通过验收器；尚未配置可信验收时，候选保持 pending。更换策略需要显式维护安装，自动演进不能自行调整它。
+目标案例中至少一项从旧版失败变成新版通过；新版必须通过全部目标、正常、反例和范围案例，两版的 scope 都必须匹配。不匹配、超时、非 JSON、非零退出或验收器摘要变化都拒绝晋升。当前实现有意不安装虚假的默认通过验收器；尚未配置可信验收器时改走用户批准，未获批准的候选保持 pending。更换策略需要显式维护安装，自动演进不能自行调整它。
 
 ## 候选、验证、发布
 
@@ -89,9 +98,13 @@ python3 scripts/skill_evolution.py --root /absolute/skill publish CANDIDATE_ID
 python3 scripts/skill_evolution.py --root /absolute/skill status
 ```
 
-`validate` 不发布；`publish` 在写锁内重新运行固定验收器，不信任现有 `validation.json`。验收结果绑定基线、新版、固定策略和每个实际输出文件的摘要。候选或基线被改动、另一个宿主先发布、同任务已经发布一次时均拒绝；重新针对当前版本 stage，不能覆盖新规则。
+未配置验收器时，`validate` 与 `publish` 都必须带 `--approval /absolute/approval.json`，格式与下方授权记录相同；缺少批准或摘要、路径不符时拒绝。
 
-保护性变更需要给 validate / publish 添加 `--authorization /absolute/authorization.json`：
+发布 `references/development-spec.md` 后，宿主引导块里的规范版本和摘要会过期，须重新运行 `install_dev_spec_bootstrap.py --host both --apply` 刷新。
+
+`validate` 不发布；配置了验收器时，`publish` 在写锁内重新运行固定验收器，不信任现有 `validation.json`。验收结果绑定基线、新版、固定策略和每个实际输出文件的摘要。候选或基线被改动、另一个宿主先发布、同任务已经发布一次时均拒绝；重新针对当前版本 stage，不能覆盖新规则。
+
+走验收器通道时，保护性变更需要给 validate / publish 添加 `--authorization /absolute/authorization.json`：
 
 ```json
 {
@@ -115,12 +128,12 @@ python3 scripts/skill_evolution.py --root /absolute/skill rollback SNAPSHOT_ID -
 
 正常回滚恢复该快照的全部正文、引用和脚本，并产生递增的新版本，保留已发布任务记录。未完成事务的恢复只接受记录中的快照并还原其 manifest。当前包存在无关改动时拒绝正常回滚，先保护并处理实际 diff；不覆盖另一个宿主的工作。EP 中的新记忆不属于包快照，不会随代码回退被覆盖。
 
-## 文档 skill 的用户批准制演进与回写（`doc-*`）
+## 用户批准制演进与回写
 
-文档规范的质量评判依赖人审而非固定自动程序，因此 `skills/doc-*`（目前为 `doc-format`、`doc-archive`、`doc-delivery`）走**用户批准制**通道，与开发 skill 的固定验收策略隔离：
+文档规范的质量评判依赖人审而非固定自动程序，因此 `skills/doc-*`（目前为 `doc-format`、`doc-archive`、`doc-delivery`）与主路由 `skills/hao/SKILL.md` 始终走**用户批准制**通道；开发规范在未配置验收器时也使用同一流程：
 
-- **允许修改的路径**：仅已存在文档 skill 下的 `skills/doc-<name>/SKILL.md` 与一层 `skills/doc-<name>/references/*.md`（支持更新或新增参考文档）。
-- **禁止通过此通道修改**：脚本（`scripts/`）、测试（`tests/`）、主路由 `skills/hao/`、跨目录路径或不存在的新 skill，也不得与开发 skill（`SKILL.md`、`references/development-spec.md`）混在同一个候选中。
+- **允许修改的路径**：`skills/hao/SKILL.md`，以及已存在文档 skill 下的 `skills/doc-<name>/SKILL.md` 与一层 `skills/doc-<name>/references/*.md`（支持更新或新增参考文档）。
+- **禁止通过此通道修改**：脚本（`scripts/`）、测试（`tests/`）、`skills/hao/` 下的其他文件、跨目录路径或不存在的新 skill，也不得与开发 skill（`SKILL.md`、`references/development-spec.md`）混在同一个候选中。
 - **批准凭证（`approval.json`）**：复用摘要绑定结构（`source_locator`、`authorized_scope`、`base_sha256`、`candidate_sha256`、`changed_paths`）。没有用户明确批准或摘要/路径不符时，候选永远停留在 `pending`。
 
 闭环流程：
