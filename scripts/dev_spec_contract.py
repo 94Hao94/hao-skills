@@ -135,7 +135,7 @@ host={host}; memory_route={route}
 Development gate:
 - Apply before starting, editing, reviewing, testing, building, deploying, or running Git commands in a code workspace.
 - Load the universal spec before project memory. Project recall never replaces the universal rules.
-- Before project work, verify: pwd; git rev-parse --show-toplevel; git worktree list --porcelain; git branch --show-current; git status --short --branch.
+- Read-only work: confirm pwd, Git root and current branch. Before changing, testing, building or Git writes, verify: pwd; git rev-parse --show-toplevel; git worktree list --porcelain; git branch --show-current; git status --short --branch. Production deploy/release also needs explicit confirmation.
 - Determine the standard port from current project docs/config/scripts and verify the listening port and target URL before server start or page review.
 - Never assume the repository root, main branch, first worktree, or framework default port is the active target.
 {recall_step}
