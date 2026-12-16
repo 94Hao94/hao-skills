@@ -41,12 +41,12 @@ docs/                        设计、计划、Git 规范
 
 ## 宿主边界
 
-记忆系统只有 EP（接入见 [references/host-memory.md](references/host-memory.md)）：
+外置记忆系统只有 EP（接入见 [references/host-memory.md](references/host-memory.md)）：
 
 | 宿主 | 规范 | 记忆（记录/写入） | 记忆召回 |
 | --- | --- | --- | --- |
 | 除 Claude 外的宿主（Codex 等） | 本套件 | EP | EP |
-| Claude | 同一份套件 | EP（显式写入） | 不做召回 |
+| Claude | 同一份套件 | EP（显式写入）、自带项目记忆 | 自带项目记忆与近期会话，不读取 EP（对照实验） |
 
 安装不会修改未授权的宿主外部记忆服务、全局注入开关或数据库。
 其他已安装 hooks 与用户指令保持合并。启动 hook 注入开发核心规则;详细章节按任务读取。

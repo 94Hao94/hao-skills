@@ -117,12 +117,12 @@ def build_contract(
         "EP for memory and recall (user_preference/user_recall/user_research and "
         "agent_recall/agent_research)"
         if host != "claude"
-        else "EP write only (explicit retain via evolving_profile_writer), no recall"
+        else "EP write only (explicit retain via evolving_profile_writer), no EP recall; built-in project memory allowed"
     )
     recall_step = (
         "- Then recall project/worktree/branch context through EP and reconcile it with actual state."
         if host != "claude"
-        else "- Claude writes memory to EP only (no memory recall); reconcile directly with actual repository state and docs."
+        else "- Claude never recalls from EP; use built-in project memory and recent sessions as leads, and reconcile them with actual repository state and docs."
     )
     return f"""PERSONAL_DEV_SKILL {meta.version}
 mode=SKILL_PACKAGE
