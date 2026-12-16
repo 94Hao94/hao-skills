@@ -61,7 +61,7 @@ description: Hao 的正式文档交付流程。用于需要对内归档或对外
 
 ## 步骤 7：留痕
 
-- **口径变更、踩坑与工具限制**：记入记忆系统（已去除 `agentmemory` 选项：除 Claude 外的宿主统一使用 `EP` 进行记忆与召回；Claude 只做记忆，不做召回），不新建第二套本地文件记忆目录。
+- **口径变更、踩坑与工具限制**：按 `setup-dev-spec-memory` 的宿主记忆规则记入 `EP`，不新建第二套本地文件记忆目录。
 - **变更影响面**：一次口径变更常牵动主体、编号、称谓、统计、结论与附件，改完在项目 `说明文档.md` 记录「动了哪几处、为什么」。
 - **外部来件先归档**：微信/邮件等外部原件先复制进项目 `output/` 再引用，不引用临时目录路径。
 
@@ -84,6 +84,6 @@ description: Hao 的正式文档交付流程。用于需要对内归档或对外
 ## 持续改进
 
 使用中出现新的交付习惯、检查项或用户明确纠偏时：
-1. 先记入记忆系统（已去除 `agentmemory` 选项：除 Claude 外的宿主统一使用 `EP` 进行记忆与召回；Claude 只做记忆，不做召回）。
+1. 先按 `setup-dev-spec-memory` 的宿主记忆规则记入 `EP`。
 2. 将可跨项目复用的规则（限 `SKILL.md` 与 `references/*.md`）用 `scripts/skill_evolution.py stage` 暂存为候选，并在 `aitodo` 的 `hao-skills` 项目记一条 `needs_me`。
 3. 经用户明确批准后运行 `publish --approval` 立即生效到安装包（保留回滚快照），再用 `backport` 开分支回写 PR 到 `hao-skills`，合并后以 `check-sync` 核对一致。

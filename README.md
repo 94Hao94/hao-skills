@@ -22,15 +22,15 @@ Hao 的个人 skill 套件:一个主 skill 加若干领域 skill,Codex 与 Claud
 
 ```text
 SKILL.md                     setup-dev-spec-memory 的入口(包根即该 skill)
-references/                  开发规范 v2.0、自进化协议、Codex 记忆切换
+references/                  开发规范 v2.1、自进化协议、宿主记忆接入
 skills/
   hao/                       主 skill(路由表)
   doc-format/                文档格式规范与 audit_docx.py 自检脚本
   doc-archive/               飞书知识库归档规范与 publish_lark.sh 脚本
   doc-delivery/              正式文档端到端交付流水线
-scripts/                     安装、校验、启动 gate、自进化、CodeGraph 集成、AgentMemory 运维
+scripts/                     安装、校验、启动 gate、自进化、可选 CodeGraph 集成
 tests/                       全部脚本的测试
-docs/                        设计、计划、Git 规范、AgentMemory 运维说明
+docs/                        设计、计划、Git 规范
 ```
 
 ## 命名约定
@@ -38,17 +38,15 @@ docs/                        设计、计划、Git 规范、AgentMemory 运维�
 - 项目(仓库)名为 `hao-skills`。
 - 开发 skill 的名字仍是 `setup-dev-spec-memory`,**不随项目改名**:宿主 hook、
   `~/.claude/skills` 与 `~/.codex/skills` 下的链接、`CLAUDE.md`/`AGENTS.md` 引导块都依赖它。
-- agentmemory 的项目标识 `94Hao94/setup-dev-spec-memory`(见 `codegraph-agentmemory.json`)
-  保持不变,改了会使既有历史记忆与新项目断开。
 
 ## 宿主边界
 
-已去除 `agentmemory` 记忆选项：
+记忆系统只有 EP（接入见 [references/host-memory.md](references/host-memory.md)）：
 
 | 宿主 | 规范 | 记忆（记录/写入） | 记忆召回 |
 | --- | --- | --- | --- |
 | 除 Claude 外的宿主（Codex 等） | 本套件 | EP | EP |
-| Claude | 同一份套件 | 仅记忆（记录/写入） | 不做召回 |
+| Claude | 同一份套件 | EP（显式写入） | 不做召回 |
 
 安装不会修改未授权的宿主外部记忆服务、全局注入开关或数据库。
 其他已安装 hooks 与用户指令保持合并。启动 hook 注入开发核心规则;详细章节按任务读取。
@@ -77,7 +75,6 @@ SessionStart 覆盖新建、恢复、清空和压缩恢复;UserPromptSubmit 校�
 宿主必须支持且信任 hooks;静态配置与命令测试不能替代原生宿主送达验证。
 
 EP 的读取链路须经真实读取通过后,才能称召回链路可用;仅有 tools/list 或健康端点不是完整验收。
-历史 Codex 迁移记录见 [references/codex-memory.md](references/codex-memory.md)。
 
 同步已安装包时,必须从干净的 `git archive` 导出比对,不要直接用含本地忽略文件的工作目录
 (`data/`、`artifacts/`、`.codegraph/`、`.agents/` 不属于包,但包的文件清单不读 `.gitignore`)。
@@ -107,7 +104,6 @@ EP 的读取链路须经真实读取通过后,才能称召回链路可用;仅有
 
 - **CodeGraph**:提供当前代码结构,不替代宿主记忆路由。任何当前项目、worktree 或 branch 的
   历史信息仍须核对实际源码和作用域。
-- **AgentMemory 运维**:watchdog 与 v0.9.28 补丁,见 [docs/agentmemory-ops.md](docs/agentmemory-ops.md)。
 
 ## 开发验证
 
@@ -116,15 +112,11 @@ XDG_CACHE_HOME=/tmp/personal-dev-skill-tests python3 -m unittest discover -s tes
 git diff --check
 ```
 
-`tests/test_agentmemory_watchdog.py` 中的计时用例有 5 秒超时,机器负载高时可能偶发失败,
-单独重跑可通过。
-
 ## 文档导航
 
 - [维护参考](REFERENCE.md)
-- [开发规范 v2.0](references/development-spec.md)
+- [开发规范 v2.1](references/development-spec.md)
 - [自进化协议](references/evolution.md)
 - [个人 skill 套件设计](docs/superpowers/specs/2026-11-10-personal-skill-suite-design.md)
 - [文档类 skill 设计](docs/superpowers/specs/2026-12-02-doc-skills-design.md)
 - [Git 规范](docs/git-policy.md)
-- [AgentMemory 运维](docs/agentmemory-ops.md)

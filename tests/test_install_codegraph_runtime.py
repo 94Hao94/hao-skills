@@ -22,7 +22,7 @@ class FakeRunner:
     def __call__(self, argv, *, env=None, timeout=None, text=True, input_data=None):
         self.commands.append((list(argv), dict(env or {})))
         if argv == [str(self.codegraph_bin), "--version"]:
-            return Result("codegraph 1.5.0\n")
+            return Result("codegraph 1.6.0\n")
         if argv[1:5] == ["mcp", "get", "codegraph", "--json"]:
             if self.mcp is None:
                 return Result(stderr="not found", returncode=1)

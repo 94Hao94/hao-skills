@@ -14,18 +14,15 @@ from scripts.codegraph_contract import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG_PATH = ROOT / "codegraph-agentmemory.json"
+CONFIG_PATH = ROOT / "codegraph.json"
 
 
 class CodeGraphContractTests(unittest.TestCase):
-    def test_config_defaults_every_bridge_event_off(self):
+    def test_config_pins_the_supported_version(self):
         config = load_config(CONFIG_PATH)
 
-        self.assertEqual(PINNED_CODEGRAPH_VERSION, "1.5.0")
-        self.assertEqual(config.project_id, "94Hao94/setup-dev-spec-memory")
-        self.assertEqual(config.enabled_events, frozenset())
-        self.assertEqual(config.limits.changed_files, 20)
-        self.assertEqual(config.limits.serialized_bytes, 12 * 1024)
+        self.assertEqual(PINNED_CODEGRAPH_VERSION, "1.6.0")
+        self.assertEqual(config.codegraph_version, PINNED_CODEGRAPH_VERSION)
 
     def test_routing_block_is_small_idempotent_and_keeps_control_plane_out(self):
         block = render_routing_block()
@@ -33,6 +30,7 @@ class CodeGraphContractTests(unittest.TestCase):
         self.assertLess(len(block), 1800)
         self.assertIn("Current symbols", block)
         self.assertIn("Historical decisions", block)
+        self.assertNotIn("lessons: agentmemory", block)
         self.assertIn("source and tests remain authoritative", block)
         self.assertIn("never part of SessionStart", block)
         once = upsert_routing_block("user rules\n")
@@ -61,28 +59,24 @@ class CodeGraphContractTests(unittest.TestCase):
         status = parse_status("diagnostic\n\n" + json.dumps(payload) + "\n")
 
         self.assertTrue(status.initialized)
-        self.assertEqual(status.version, "1.5.0")
+        self.assertEqual(status.version, "1.6.0")
 
-    def test_config_rejects_unknown_event_and_absolute_project_identifier(self):
+    def test_config_rejects_unpinned_version_and_unknown_schema(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
             payload = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-            payload["enabled_events"] = ["file_save"]
-            path.write_text(json.dumps(payload), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "unknown bridge event"):
+            path.write_text(json.dumps({**payload, "codegraph_version": "0.0.1"}))
+            with self.assertRaisesRegex(ValueError, "must be pinned"):
                 load_config(path)
-
-            payload["enabled_events"] = []
-            payload["project_id"] = "/Users/zouhao/project"
-            path.write_text(json.dumps(payload), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "stable identifier"):
+            path.write_text(json.dumps({**payload, "schema": "other/v1"}))
+            with self.assertRaisesRegex(ValueError, "unsupported"):
                 load_config(path)
 
     @staticmethod
     def _healthy_status(root: Path):
         return {
             "initialized": True,
-            "version": "1.5.0",
+            "version": "1.6.0",
             "projectPath": str(root),
             "indexPath": str(root / ".codegraph"),
             "lastIndexed": "2026-08-02T12:00:00.000Z",

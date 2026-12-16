@@ -22,10 +22,10 @@ description: 用户专属开发执行规范。只要当前工作与开发有哪�
 
 ## 按宿主使用记忆
 
-- 已去除 `agentmemory` 记忆选项，记忆体系统一为 **EP**：
-  - **除 Claude 外的全部宿主（Codex 及其他客户端）**：统一使用 **EP** 系统进行记忆（记录/写入）与召回，按需使用 `user_preference`、`user_recall`、`user_research`、`agent_recall`、`agent_research` 及来源工具。
-  - **Claude**：**只做记忆（记录/写入），不做召回**；不触发自动或按需记忆召回，也不使用 `agentmemory`。
-- EP 调用使用当前 Prompt 的 hook 所给真实 `check_id`；`memory_check` 只能复核已有绑定，不能凭空产生 ID。缺少绑定时报告入口不可用，不编造或借用其他会话 ID，也不把未绑定读取说成完整链路通过。
+- 记忆系统只有 **EP**，`agentmemory` 已停用并卸载，不再安装或回退：
+  - **除 Claude 外的全部宿主（Codex 及其他客户端）**：用 EP 记录与召回，按需使用 `user_preference`、`user_recall`、`user_research`、`agent_recall`、`agent_research` 及来源工具。
+  - **Claude**：**只写不召回**。仅在用户要求记住，或形成长期有效的决定、偏好、纠正时，用 `evolving_profile_writer` 的 `retain` 显式写入，带项目标签与来源；返回 accepted 只表示已受理，不等于已入库。不使用其读取、修改、删除工具，也不绕过权限设置直接请求 EP 接口。
+- EP 读取调用使用当前 Prompt 的 hook 所给真实 `check_id`；`memory_check` 只能复核已有绑定，不能凭空产生 ID。缺少绑定时报告入口不可用，不编造或借用其他会话 ID，也不把未绑定读取说成完整链路通过。
 - 项目事实、原始对话和排错日志统一记入对应记忆系统；skill 保存通用方法，不建立第二套本地文件记忆。来源未验证、工具失败和宿主送达未知时如实报告。
 - 连接修复只在首次安装或配置/服务变化后执行；正常会话不重复 connect/status/doctor。可选 CodeGraph 只提供当前代码结构，失效时用源码/rg/语言工具，不阻塞开发门槛。
 
@@ -46,4 +46,4 @@ description: 用户专属开发执行规范。只要当前工作与开发有哪�
 
 - 核对安装：`python3 scripts/verify_dev_spec_bootstrap.py --home "$HOME" --host both`
 - 安装/修复前预览：`python3 scripts/install_dev_spec_bootstrap.py --home "$HOME" --host both --dry-run`
-- 自进化命令与来源：见 [evolution.md](references/evolution.md)。宿主切换细节见 [codex-memory.md](references/codex-memory.md)。
+- 自进化命令与来源：见 [evolution.md](references/evolution.md)。宿主切换细节见 [host-memory.md](references/host-memory.md)。

@@ -27,6 +27,6 @@ description: Hao 的个人主 skill 与索引。当任务类型不明确、有�
 
 ## 维护
 
-- 路由表引用的 skill 名称以仓库 `skills-lock.json` 和系统已安装列表为准;发现名称失效或改名时,报告给用户,不自行改表。
+- 路由表引用的 skill 名称以系统实际列出的已安装 skill 为准;发现名称失效或改名时,报告给用户,不自行改表。
 - 领域规范有真实任务和用户偏好素材时再新增为平级 skill(如已建 `doc-format`/`doc-archive`/`doc-delivery`),并在本表登记。
 - 本 skill 保持精简,路由表不超过约 2 KB;细节放到领域 skill 的 `references/`。

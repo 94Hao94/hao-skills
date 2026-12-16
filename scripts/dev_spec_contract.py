@@ -115,14 +115,14 @@ def build_contract(
     authority = str(authority_path.expanduser().resolve())
     route = (
         "EP for memory and recall (user_preference/user_recall/user_research and "
-        "agent_recall/agent_research); agentmemory option removed"
+        "agent_recall/agent_research)"
         if host != "claude"
-        else "memory/write only, no recall; agentmemory option removed"
+        else "EP write only (explicit retain via evolving_profile_writer), no recall"
     )
     recall_step = (
         "- Then recall project/worktree/branch context through EP and reconcile it with actual state."
         if host != "claude"
-        else "- Claude is memory/write only (no memory recall); reconcile directly with actual repository state and docs."
+        else "- Claude writes memory to EP only (no memory recall); reconcile directly with actual repository state and docs."
     )
     return f"""PERSONAL_DEV_SKILL {meta.version}
 mode=SKILL_PACKAGE
