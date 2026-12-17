@@ -52,7 +52,8 @@ When `.git-policy.json` sets `"workflow": "version-branch"`:
   generated validation debris and unrelated user/Agent changes.
 - Main/master updates go through PRs. Apply relevant tests before merge.
 - Ordinary authorized operations proceed without repeated naming approval.
-  Destructive cleanup, shared-history changes, force pushes and production
+  Merged, unused task branches without unique commits may be deleted directly.
+  Other destructive cleanup, shared-history changes, force pushes and production
   releases require targeted authorization.
 - Report committed, pushed, merged and remaining-work states separately.
 
