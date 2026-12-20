@@ -24,23 +24,26 @@ Release integration branches are `release/X.Y.Z`; release tags are `vX.Y.Z`.
 Publishing a syntactically valid tag does not authorize a production release.
 
 When `.git-policy.json` sets `"workflow": "version-branch"`:
-- `main`/`master` represents released stable state only; cut at most one active
-  `release/X.Y.Z` branch from `main` for the current iteration (ask the user if
-  multiple active release branches exist).
-- While an active `release/X.Y.Z` branch exists, all routine task branches
-  (`feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `chore`, `spike`) branch
-  from that `release/X.Y.Z` and merge back into it as soon as each task passes
-  verification (do not batch all merges at the end), then delete the task branch.
-- During an idle window (no active `release/X.Y.Z` exists), only `docs/*` and
-  `chore/*` maintenance branches may target `main` via PR; feature/fix work
-  opens a new `release/X.Y.Z` branch first.
+- Versions are `X.Y.Z`: X major, Y minor, Z patch. `main`/`master` represents
+  released state only. Release branches are permanent and coexist with `main`;
+  never delete them. The current release branch is the one with the highest
+  version; new work is based only on it.
+- Routine task branches (`feat`, `fix`, `refactor`, `perf`, `docs`, `test`,
+  `chore`, `spike`) branch from the current release branch and merge back via
+  PR as soon as each task passes verification, then the task branch is deleted.
+- At the start of a change, use the version the user named. Otherwise ask once,
+  with a recommendation: small change, stay or open a patch branch; large
+  change, open a minor branch; major launch, open a major branch. Tasks without
+  functional change stay on the current release branch without asking.
+- A new release branch is created from the tip of the current one and becomes
+  the current release branch; the task branch merges into it.
+- Before the first release branch exists, cut it from `main` with a version the
+  user names; until then only `docs/*` and `chore/*` may target `main` via PR.
 - Production emergencies use `hotfix/<scope>-<task>` branched from `main`,
-  merged back to `main` via PR, tagged `vX.Y.(Z+1)`, and synced back into any
-  active `release/X.Y.Z`.
-- When `release/X.Y.Z` finishes acceptance and CHANGELOG updates, merge it into
-  `main` via PR, tag `vX.Y.Z` on `main` (and publish a GitHub Release when
-  needed), then delete `release/X.Y.Z`. Do not maintain a duplicate `releases`
-  branch.
+  merged back to `main` via PR, tagged with a patch version, and synced back
+  into the current release branch. Ask if the tag collides with a release branch.
+- To ship, merge the current release branch into `main` via PR after the user
+  confirms, then tag `vX.Y.Z` on `main` when authorized. Keep the release branch.
 
 ## Agent execution rules
 
@@ -52,7 +55,7 @@ When `.git-policy.json` sets `"workflow": "version-branch"`:
   generated validation debris and unrelated user/Agent changes.
 - Main/master updates go through PRs. Apply relevant tests before merge.
 - Ordinary authorized operations proceed without repeated naming approval.
-  Merged, unused task branches without unique commits may be deleted directly.
+  Delete task branches after merge; never delete release branches.
   Other destructive cleanup, shared-history changes, force pushes and production
   releases require targeted authorization.
 - Report committed, pushed, merged and remaining-work states separately.
