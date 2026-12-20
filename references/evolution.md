@@ -144,14 +144,14 @@ python3 scripts/skill_evolution.py --root /absolute/skill rollback SNAPSHOT_ID -
 
 ```sh
 python3 scripts/skill_evolution.py --root ~/.local/share/personal-dev-skill/skill \
-  backport CANDIDATE_ID --repo /Users/zouhao/skills/hao-skills --base-ref release/0.1.0
+  backport CANDIDATE_ID --repo /absolute/hao-skills --base-ref release/X.Y.Z
 ```
 
 4. 回写 PR 合并后，核对仓库与本机安装包是否一致（一致返回 0，不一致返回 1）：
 
 ```sh
 python3 scripts/skill_evolution.py --root ~/.local/share/personal-dev-skill/skill \
-  check-sync --repo /Users/zouhao/skills/hao-skills --ref release/0.1.0
+  check-sync --repo /absolute/hao-skills --ref release/X.Y.Z
 ```
 
 若回写 PR 被拒绝，使用 `rollback SNAPSHOT_ID --reason '...'` 还原安装包即可。
