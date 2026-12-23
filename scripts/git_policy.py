@@ -40,12 +40,13 @@ def load_policy(repo: Path) -> Dict[str, Any]:
     if not isinstance(workflow, str) or workflow not in WORKFLOW_MODES:
         raise ValueError("invalid Git policy workflow")
     data["workflow"] = workflow
-    for key in ("scopes", "legacy_branches", "protected_branches", "fixed_branches"):
+    for key in ("scopes", "clients", "legacy_branches", "protected_branches", "fixed_branches"):
         values = data.get(key, [])
         if not isinstance(values, list) or any(not isinstance(item, str) or not item for item in values):
             raise ValueError("invalid policy field: " + key)
-    if any(not WORD.fullmatch(scope) for scope in data.get("scopes", [])):
-        raise ValueError("scopes must be lowercase ASCII words")
+    for key in ("scopes", "clients"):
+        if any(not WORD.fullmatch(item) for item in data.get(key, [])):
+            raise ValueError(key + " must be lowercase ASCII words")
     titles = data.get("legacy_pr_titles", {})
     if not isinstance(titles, dict) or any(
         not isinstance(branch, str) or not isinstance(title, str) or not title
@@ -104,6 +105,17 @@ def subject_error(subject: str, policy: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def tag_error(tag: str, policy: Dict[str, Any]) -> Optional[str]:
+    """Require vX.Y.Z, or <client>-vX.Y.Z when the policy lists separately shipped clients."""
+    clients = policy.get("clients", [])
+    if not clients:
+        return None if tag.startswith("v") and VERSION.fullmatch(tag[1:]) else "release tag must be vX.Y.Z"
+    client, separator, version = tag.rpartition("-v")
+    if separator and client in clients and VERSION.fullmatch(version):
+        return None
+    return "release tag must be <client>-vX.Y.Z with a client from: " + ", ".join(clients)
+
+
 def push_errors(lines: str, policy: Dict[str, Any]) -> List[str]:
     """Check every pushed destination ref; return errors for unsafe or malformed updates."""
     errors = []
@@ -122,9 +134,9 @@ def push_errors(lines: str, policy: Dict[str, Any]) -> List[str]:
                 if error:
                     errors.append(error)
         elif remote_ref.startswith("refs/tags/") and set(local_oid) != {"0"}:
-            tag = remote_ref[10:]
-            if not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
-                errors.append("release tag must be vX.Y.Z")
+            error = tag_error(remote_ref[10:], policy)
+            if error:
+                errors.append(error)
     return errors
 
 

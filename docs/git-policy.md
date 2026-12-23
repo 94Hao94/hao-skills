@@ -21,9 +21,14 @@ generated subjects; this is not a general free-form commit exception.
 
 Keep existing main/master/develop names and actual project integration routes.
 Release integration branches are `release/X.Y.Z`; release tags are `vX.Y.Z`.
+Projects that ship clients separately list them in `.git-policy.json`, for
+example `"clients": ["server", "mac", "mobile"]`. Their tags are then
+`<client>-vX.Y.Z`, and plain `vX.Y.Z` or unlisted clients are rejected.
 Publishing a syntactically valid tag does not authorize a production release.
 
-When `.git-policy.json` sets `"workflow": "version-branch"`:
+The version-branch workflow is the default unless a project has agreed another
+route, including projects without `.git-policy.json`. The checker enforces PR
+routing only when `.git-policy.json` sets `"workflow": "version-branch"`:
 - Versions are `X.Y.Z`: X major, Y minor, Z patch. `main`/`master` represents
   released state only. Release branches are permanent and coexist with `main`;
   never delete them. The current release branch is the one with the highest
@@ -31,19 +36,26 @@ When `.git-policy.json` sets `"workflow": "version-branch"`:
 - Routine task branches (`feat`, `fix`, `refactor`, `perf`, `docs`, `test`,
   `chore`, `spike`) branch from the current release branch and merge back via
   PR as soon as each task passes verification, then the task branch is deleted.
-- At the start of a change, use the version the user named. Otherwise ask once,
-  with a recommendation: small change, stay or open a patch branch; large
-  change, open a minor branch; major launch, open a major branch. Tasks without
-  functional change stay on the current release branch without asking.
+- Before creating a task branch, use the version the user named. Otherwise ask
+  once, with a recommendation, and create the branch after the answer: small
+  change, stay or open a patch branch; large change, open a minor branch; major
+  launch, open a major branch; no release branch yet, which version the first
+  one gets. Tasks without functional change stay on the current release branch
+  without asking. If the user said not to ask, follow the recommendation and
+  report the version on delivery. Memory or habit never replaces the question.
 - A new release branch is created from the tip of the current one and becomes
   the current release branch; the task branch merges into it.
+- Clients that ship separately share one `release/X.Y.0` branch. `X.Y` is the
+  product version for all clients; each client raises its own `Z`, without a new
+  release branch. Split repositories use the same release branch name, and the
+  repository that packages or deploys carries the tag.
 - Before the first release branch exists, cut it from `main` with a version the
   user names; until then only `docs/*` and `chore/*` may target `main` via PR.
 - Production emergencies use `hotfix/<scope>-<task>` branched from `main`,
   merged back to `main` via PR, tagged with a patch version, and synced back
   into the current release branch. Ask if the tag collides with a release branch.
 - To ship, merge the current release branch into `main` via PR after the user
-  confirms, then tag `vX.Y.Z` on `main` when authorized. Keep the release branch.
+  confirms, then tag `main` when authorized. Keep the release branch.
 
 ## Agent execution rules
 
