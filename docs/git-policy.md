@@ -36,6 +36,12 @@ routing only when `.git-policy.json` sets `"workflow": "version-branch"`:
 - Routine task branches (`feat`, `fix`, `refactor`, `perf`, `docs`, `test`,
   `chore`, `spike`) branch from the current release branch and merge back via
   PR as soon as each task passes verification, then the task branch is deleted.
+  Name the PR base explicitly; do not rely on the platform default branch.
+- If a newer release branch appears while a task is in progress, target the newer
+  one. Work that must ship with the older version merges there first, then syncs.
+- Release branches never open PRs against each other. To sync, branch `chore/*`
+  from the current release branch, merge the older release branch or `main` into
+  it, and open a PR to the current release branch.
 - Before creating a task branch, use the version the user named. Otherwise ask
   once, with a recommendation, and create the branch after the answer: small
   change, stay or open a patch branch; large change, open a minor branch; major

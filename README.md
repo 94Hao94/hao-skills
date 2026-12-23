@@ -22,7 +22,7 @@ Hao 的个人 skill 套件:一个主 skill 加若干领域 skill,Codex 与 Claud
 
 ```text
 SKILL.md                     setup-dev-spec-memory 的入口(包根即该 skill)
-references/                  开发规范 v2.5、自进化协议、宿主记忆接入
+references/                  开发规范 v2.6、自进化协议、宿主记忆接入
 skills/
   hao/                       主 skill(路由表)
   doc-format/                文档格式规范与 audit_docx.py 自检脚本
@@ -115,7 +115,7 @@ git diff --check
 ## 文档导航
 
 - [维护参考](REFERENCE.md)
-- [开发规范 v2.5](references/development-spec.md)
+- [开发规范 v2.6](references/development-spec.md)
 - [自进化协议](references/evolution.md)
 - [个人 skill 套件设计](docs/superpowers/specs/2026-11-10-personal-skill-suite-design.md)
 - [文档类 skill 设计](docs/superpowers/specs/2026-12-02-doc-skills-design.md)
