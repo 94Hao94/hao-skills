@@ -114,6 +114,7 @@ git diff --check
 
 ## 文档导航
 
+- [更新日志](CHANGELOG.md)
 - [维护参考](REFERENCE.md)
 - [开发规范 v2.6](references/development-spec.md)
 - [自进化协议](references/evolution.md)
