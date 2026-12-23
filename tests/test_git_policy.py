@@ -64,6 +64,24 @@ class GitPolicyTests(unittest.TestCase):
         self.assertFalse(push_errors(f"HEAD {oid} refs/tags/v1.4.0 {zero}\n", self.policy))
         self.assertTrue(push_errors(f"HEAD {oid} refs/tags/latest {zero}\n", self.policy))
 
+    def test_client_tags_require_registered_clients(self):
+        oid, zero = "a" * 40, "0" * 40
+        policy = dict(self.policy, clients=["server", "mac", "mobile", "mac-lite"])
+        def errors(tag, active):
+            return push_errors(f"HEAD {oid} refs/tags/{tag} {zero}\n", active)
+        for tag in ("server-v0.6.0", "mac-v0.6.1", "mac-lite-v0.6.0"):
+            self.assertFalse(errors(tag, policy), tag)
+        for tag in ("v0.6.0", "tv-v0.6.0", "mac-0.6.1", "mac-v0.6", "mac-v0.06.1", "-v0.6.0"):
+            self.assertTrue(errors(tag, policy), tag)
+        # Projects without registered clients keep the single vX.Y.Z format.
+        self.assertTrue(errors("mac-v0.6.1", self.policy))
+        self.assertFalse(push_errors(f"(delete) {zero} refs/tags/old-tag {oid}\n", policy))
+
+    def test_client_names_are_validated(self):
+        (self.repo / ".git-policy.json").write_text(json.dumps(dict(self.policy, clients=["Mac App"])))
+        with self.assertRaises(ValueError):
+            load_policy(self.repo)
+
     def test_valid_commit_passes_and_invalid_subject_fails(self):
         self.run_git("switch", "-c", "fix/auth-login")
         install(self.repo, CHECKER, True)
