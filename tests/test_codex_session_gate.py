@@ -41,18 +41,10 @@ class GateTests(unittest.TestCase):
             codex["hookSpecificOutput"]["additionalContext"],
         )
         self.assertIn(
-            "memory/write only, no recall",
+            "EP write only",
             claude["hookSpecificOutput"]["additionalContext"],
         )
-        self.assertIn(
-            "agentmemory option removed",
-            codex["hookSpecificOutput"]["additionalContext"],
-        )
-        self.assertIn(
-            "agentmemory option removed",
-            claude["hookSpecificOutput"]["additionalContext"],
-        )
-        self.assertNotIn("agentmemory for project recall", str(claude))
+        self.assertIn("evolving_profile_writer", str(claude))
         self.assertNotIn("~/AI开发执行规范.md", str(codex))
         self.assertNotIn("GLOBAL_PINNED_SLOT", str(claude))
 

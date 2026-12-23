@@ -115,14 +115,14 @@ def build_contract(
     authority = str(authority_path.expanduser().resolve())
     route = (
         "EP for memory and recall (user_preference/user_recall/user_research and "
-        "agent_recall/agent_research); agentmemory option removed"
+        "agent_recall/agent_research)"
         if host != "claude"
-        else "memory/write only, no recall; agentmemory option removed"
+        else "EP write only (explicit retain via evolving_profile_writer), no EP recall; built-in project memory allowed"
     )
     recall_step = (
         "- Then recall project/worktree/branch context through EP and reconcile it with actual state."
         if host != "claude"
-        else "- Claude is memory/write only (no memory recall); reconcile directly with actual repository state and docs."
+        else "- Claude never recalls from EP; use built-in project memory and recent sessions as leads, and reconcile them with actual repository state and docs."
     )
     return f"""PERSONAL_DEV_SKILL {meta.version}
 mode=SKILL_PACKAGE
@@ -135,7 +135,7 @@ host={host}; memory_route={route}
 Development gate:
 - Apply before starting, editing, reviewing, testing, building, deploying, or running Git commands in a code workspace.
 - Load the universal spec before project memory. Project recall never replaces the universal rules.
-- Before project work, verify: pwd; git rev-parse --show-toplevel; git worktree list --porcelain; git branch --show-current; git status --short --branch.
+- Read-only work: confirm pwd, Git root and current branch. Before changing, testing, building or Git writes, verify: pwd; git rev-parse --show-toplevel; git worktree list --porcelain; git branch --show-current; git status --short --branch. Production deploy/release also needs explicit confirmation.
 - Determine the standard port from current project docs/config/scripts and verify the listening port and target URL before server start or page review.
 - Never assume the repository root, main branch, first worktree, or framework default port is the active target.
 {recall_step}

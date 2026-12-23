@@ -23,7 +23,7 @@ class FakeRunner:
         self.codegraph = codegraph
         self.status = {
             "initialized": True,
-            "version": "1.5.0",
+            "version": "1.6.0",
             "projectPath": str(repo),
             "indexPath": str(repo / ".codegraph"),
             "lastIndexed": "2026-08-02T12:00:00.000Z",
@@ -49,7 +49,7 @@ class FakeRunner:
 
     def __call__(self, argv, *, env=None, timeout=None, text=True, input_data=None):
         if argv == [str(self.codegraph), "--version"]:
-            return Result("codegraph 1.5.0\n")
+            return Result("codegraph 1.6.0\n")
         if argv[:3] == [str(self.codegraph), "status", "--json"]:
             return Result(json.dumps(self.status))
         if argv[1:5] == ["mcp", "get", "codegraph", "--json"]:
@@ -70,7 +70,7 @@ class VerifyCodeGraphRuntimeTests(unittest.TestCase):
         )
         self.codegraph = (Path(self.temp.name) / "codegraph").resolve()
         self.codex = (Path(self.temp.name) / "codex").resolve()
-        self.config = load_config(ROOT / "codegraph-agentmemory.json")
+        self.config = load_config(ROOT / "codegraph.json")
         self.runner = FakeRunner(self.repo, self.codegraph)
 
     def tearDown(self):
@@ -84,7 +84,6 @@ class VerifyCodeGraphRuntimeTests(unittest.TestCase):
             self.codegraph,
             self.codex,
             run=self.runner,
-            get_json=lambda url, secret, timeout: {"status": "ok"},
         )
 
         self.assertTrue(checks)
@@ -106,32 +105,12 @@ class VerifyCodeGraphRuntimeTests(unittest.TestCase):
                 self.codegraph,
                 self.codex,
                 run=self.runner,
-                get_json=lambda url, secret, timeout: {"status": "ok"},
             )
             if not check.ok
         ]
 
         self.assertIn("CodeGraph worktree identity", failed)
         self.assertIn("CodeGraph privacy flags", failed)
-
-    def test_agentmemory_outage_does_not_mark_codegraph_control_plane_failure(self):
-        def unreachable(url, secret, timeout):
-            raise OSError("connection refused")
-
-        checks = verify_runtime(
-            self.home,
-            self.repo,
-            self.config,
-            self.codegraph,
-            self.codex,
-            run=self.runner,
-            get_json=unreachable,
-        )
-
-        memory = next(check for check in checks if check.name == "agentmemory bridge destination")
-        runtime = next(check for check in checks if check.name == "CodeGraph runtime")
-        self.assertFalse(memory.ok)
-        self.assertTrue(runtime.ok)
 
 
 if __name__ == "__main__":

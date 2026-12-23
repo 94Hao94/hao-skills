@@ -9,8 +9,6 @@
 - `scripts/verify_dev_spec_bootstrap.py --home HOME --host both`：
   验证包、安装链接、精确命令、事件匹配和实际注册命令运行。
   原生 MCP、模型是否遵循和最终采用状态另行验收。
-- `scripts/configure_codex_memory.py`：Codex 专用配置助手，默认预览。
-  真正的 MCP 写入边界由独立适配器白名单与 Codex enabled_tools 双重限定。
 - `scripts/skill_evolution.py`：见 [自进化协议](references/evolution.md)。
 
 ## 维护纪律
@@ -38,5 +36,5 @@ EvoSkill 工作流、Sentient EvoSkill 与 pskoett 的 self-improvement。
 不覆盖当前 SKILL.md 与包内规范。
 
 CodeGraph 是可选当前代码结构服务：先用当前工作区事实判断是否适用，
-失效时用 rg/源码/语言工具。记忆规范已去除 agentmemory 选项：除 Claude 外的宿主
-统一由 EP 提供记忆与召回，Claude 只做记忆不做召回。
+失效时用 rg/源码/语言工具。记忆统一由 EP 提供：除 Claude 外的宿主可记录和召回，
+Claude 对 EP 只做显式写入，上下文来自自带项目记忆和近期会话，见 [宿主记忆接入](references/host-memory.md)。

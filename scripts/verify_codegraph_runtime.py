@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify optional CodeGraph runtime and bridge destination independently."""
+"""Verify the optional CodeGraph runtime and Codex routing."""
 
 from __future__ import annotations
 
@@ -10,8 +10,7 @@ import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, List, Mapping, Optional, Sequence
-from urllib.request import Request, urlopen
+from typing import Any, List, Mapping, Optional, Sequence
 
 
 if __package__ in (None, ""):
@@ -34,7 +33,6 @@ from scripts.install_codegraph_runtime import (  # noqa: E402
 )
 
 
-JsonGetter = Callable[[str, str, float], Mapping[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -46,33 +44,6 @@ class Check:
     detail: str
 
 
-def get_json(url: str, secret: str, timeout: float) -> Mapping[str, Any]:
-    """Fetch one local JSON endpoint with optional bearer authentication.
-
-    Args:
-        url: Full HTTP endpoint URL.
-        secret: Optional agentmemory bearer secret.
-        timeout: Maximum request time in seconds.
-
-    Returns:
-        Parsed JSON object.
-
-    Raises:
-        OSError: Network access fails.
-        ValueError: The response is not a JSON object.
-        json.JSONDecodeError: The response is not valid JSON.
-    """
-
-    headers = {"Accept": "application/json"}
-    if secret:
-        headers["Authorization"] = "Bearer " + secret
-    with urlopen(Request(url, headers=headers), timeout=timeout) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    if not isinstance(payload, dict):
-        raise ValueError("endpoint returned non-object JSON")
-    return payload
-
-
 def verify_runtime(
     home: Path,
     repo: Path,
@@ -80,12 +51,9 @@ def verify_runtime(
     codegraph_bin: Path,
     codex_bin: Path,
     *,
-    base_url: str = "http://127.0.0.1:3111",
-    secret: str = "",
     run: Runner = run_command,
-    get_json: JsonGetter = get_json,
 ) -> List[Check]:
-    """Verify CodeGraph, Codex routing, and agentmemory as separate concerns.
+    """Verify the CodeGraph runtime and Codex routing as separate concerns.
 
     Args:
         home: User home containing Codex guidance.
@@ -93,10 +61,7 @@ def verify_runtime(
         config: Validated repository integration contract.
         codegraph_bin: Expected CodeGraph executable.
         codex_bin: Codex executable used to inspect MCP configuration.
-        base_url: agentmemory REST base URL.
-        secret: Optional bearer secret, never included in results.
         run: Injectable no-shell command runner.
-        get_json: Injectable JSON HTTP getter.
 
     Returns:
         Ordered independent checks; callers decide whether every check is required.
@@ -160,15 +125,6 @@ def verify_runtime(
         guidance = ""
     routing_ok = guidance.count(ROUTING_START) == 1 and guidance.count(ROUTING_END) == 1
     checks.append(Check("CodeGraph routing guidance", routing_ok, str(guidance_path)))
-
-    try:
-        payload = get_json(base_url.rstrip("/") + "/agentmemory/livez", secret, 1.5)
-        memory_ok = payload.get("status") in ("ok", "healthy") or payload.get("service") == "agentmemory"
-        memory_detail = "local REST destination reachable"
-    except Exception as exc:
-        memory_ok = False
-        memory_detail = "unreachable: %s" % type(exc).__name__
-    checks.append(Check("agentmemory bridge destination", memory_ok, memory_detail))
     return checks
 
 
@@ -179,7 +135,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--repo", required=True)
     parser.add_argument("--home", default=str(Path.home()))
     parser.add_argument("--config")
-    parser.add_argument("--url", default=os.environ.get("AGENTMEMORY_URL", "http://127.0.0.1:3111"))
     args = parser.parse_args(argv)
     codegraph = shutil.which("codegraph")
     codex = shutil.which("codex")
@@ -187,7 +142,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("FAIL: codegraph and codex must both be on PATH", file=sys.stderr)
         return 1
     repo = Path(args.repo).expanduser().resolve()
-    config_path = Path(args.config).expanduser() if args.config else repo / "codegraph-agentmemory.json"
+    config_path = Path(args.config).expanduser() if args.config else repo / "codegraph.json"
     try:
         config = load_config(config_path)
         checks = verify_runtime(
@@ -196,8 +151,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             config,
             Path(codegraph),
             Path(codex),
-            base_url=args.url,
-            secret=os.environ.get("AGENTMEMORY_SECRET", ""),
         )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print("FAIL: %s" % exc, file=sys.stderr)
